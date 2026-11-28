@@ -3,7 +3,9 @@
 The WoW Companion addon puts your personal plan inside World of Warcraft. It draws your next steps as
 numbered stops on your map, with a route between them.
 
-<!-- screenshot: map-plan.png — the world map with a numbered plan and route, and the plan list open beside it -->
+![The world map with a numbered plan and route, and the plan list beside it](docs/images/map-plan.png)
+
+*Your plan on the map, with the plan list open beside it.*
 
 You'll need the free WoW Companion app too → [Getting Started](https://github.com/WoW-Companion/advisor/blob/main/docs/getting-started.md)
 
@@ -14,16 +16,14 @@ The addon only shows things. It never plays the game for you, and everything in 
 The app is the main experience. This addon is the in-game extra. Two pieces work together:
 
 - **The WoW Companion addon** (this one) writes down what your character has: level, quests, bags, bank,
-  gear, talents and recipes, using only the game's read-only information. Until the app version that reads this
-  capture is out, ForeverScribe (another addon) still works, and having both is fine. Once that version is out,
-  ForeverScribe is no longer needed. You can turn the recording off in the options. The format is in
+  gear, talents and recipes, using only the game's read-only information. It captures your character
+  itself, so you don't need any other addon. ForeverScribe is optional: if you already use it, having both
+  is fine. You can turn the recording off in the options. The format is in
   [docs/capture-format.md](docs/capture-format.md).
 - **The WoW Companion app** runs in a window beside the game. It reads what your character has and works
   out your next steps and the best route. Then it hands the advice to the addon.
 - The same addon also shows that advice in the game: the plan on your map, the panel and the
   minimap button.
-
-<!-- screenshot: overlay-beside-game.png — the game with the WoW Companion app beside it -->
 
 **The loop:** play, then type `/reload`. The game saves, and the app writes fresh advice within seconds.
 Type `/reload` again to see it.
@@ -44,8 +44,6 @@ Open your world map. You'll see a round WoW Companion button with the game's oth
 Hover the button and a small tooltip lists these. Hover a step in the list and its number lights up on the
 map. Your steps appear as numbered gold badges, with lines between the steps still to do.
 
-<!-- screenshot: map-route-closeup.png — the map zoomed in on a few numbered steps -->
-
 Nothing is drawn until the app has written your plan. If you are in combat, the list opens when combat ends.
 
 ### The minimap
@@ -62,8 +60,6 @@ The minimap button shows how fresh your advice is when you hover it.
 *The minimap button's tooltip, listing what each click does.*
 
 The addon can also put a marker for your next step on the minimap. You can turn it off in the options.
-
-<!-- screenshot: minimap-next-step.png — the minimap with the next-step marker -->
 
 ### The panel
 
