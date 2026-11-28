@@ -160,10 +160,159 @@ function WC.StepQuestGone(step, id)
     return WC.wasInLog[id] == true
 end
 
+-- Training and recipe errands finish from what the client says, read-only: a skill line's max rank (SKILL_LINES_CHANGED),
+-- a trainer's services (TRAINER_SHOW / TRAINER_UPDATE: "used" is learned, none "available" is a class trainer cleared)
+-- and the recipe lists (TRADE_SKILL_UPDATE / CRAFT_UPDATE). Nothing here reads chat or calls a protected function.
+local RANK_MAX = { apprentice = 75, journeyman = 150, expert = 225, artisan = 300, master = 375 }
+WC.errandState = { skills = nil, recipes = {}, class = nil }
+
+local function lower(v) return type(v) == "string" and v:lower() or nil end
+local function trim(v) return (v:gsub("^%s+", ""):gsub("%s+$", "")) end
+
+-- Reads every skill line's max rank. True when a max rank rose (a line new after the first read counts).
+function WC.ReadSkillRanks()
+    local st = WC.errandState
+    if not (GetNumSkillLines and GetSkillLineInfo) then return false end
+    local first, seen, changed = st.skills == nil, {}, false
+    st.skills = st.skills or {}
+    for i = 1, tonumber(GetNumSkillLines()) or 0 do
+        local name, header, _, _, _, _, max = GetSkillLineInfo(i)
+        name = lower(WC.Clean and WC.Clean(name) or name)
+        if name and not header and tonumber(max) then
+            seen[name] = true
+            if st.skills[name] ~= tonumber(max) then
+                if not first and (st.skills[name] or 0) < tonumber(max) then changed = true end
+                st.skills[name] = tonumber(max)
+            end
+        end
+    end
+    for name in pairs(st.skills) do if not seen[name] then st.skills[name] = nil end end
+    return changed
+end
+
+-- The open trainer window as { at, offers = { { name, state, skill } } }, or nil with no window or no services.
+function WC.ReadTrainerWindow()
+    if not (GetNumTrainerServices and GetTrainerServiceInfo) then return nil end
+    local rec = { offers = {}, at = time and time() or 0 }
+    for i = 1, math.min(tonumber(GetNumTrainerServices()) or 0, WC.SEEN_OFFER_CAP or 200) do
+        local name, _, state = WC.SeenClassifyService(GetTrainerServiceInfo(i))
+        if name then
+            local skill = GetTrainerServiceSkillReq and GetTrainerServiceSkillReq(i)
+            rec.offers[#rec.offers + 1] = { name = name, state = state, skill = type(skill) == "string" and skill ~= "" and skill or nil }
+        end
+    end
+    return #rec.offers > 0 and rec or nil
+end
+
+-- true: a class trainer's list with nothing left to train; false: something still available; nil: not a class list.
+-- A class service has no skill gate; a profession trainer's services all carry one.
+local function class_clear(offers)
+    local any
+    for _, o in ipairs(offers or {}) do
+        if not o.skill then
+            any = true
+            if o.state == "available" then return false end
+        end
+    end
+    return any and true or nil
+end
+
+-- Folds a trainer window into the session state. True when a recipe was learned or the class verdict changed.
+function WC.NoteTrainerWindow(rec)
+    if not rec then return false end
+    local st, changed = WC.errandState, false
+    for _, o in ipairs(rec.offers) do
+        local n = lower(o.name)
+        if n and o.state == "used" and not st.recipes[n] then st.recipes[n] = true changed = true end
+    end
+    local clear = class_clear(rec.offers)
+    if clear ~= nil and (not st.class or st.class.clear ~= clear) then st.class = { clear = clear, at = rec.at } changed = true end
+    return changed
+end
+
+-- Reads the recipe list of the open tradeskill or craft window into the known set. True when a recipe is new.
+function WC.ReadRecipeLists()
+    local st, changed = WC.errandState, false
+    local function add(name, kind)
+        name = lower(WC.Clean and WC.Clean(name) or name)
+        if name and kind ~= "header" and kind ~= "subheader" and not st.recipes[name] then st.recipes[name] = true changed = true end
+    end
+    if GetNumTradeSkills and GetTradeSkillInfo then
+        for i = 1, math.min(tonumber(GetNumTradeSkills()) or 0, 500) do add(GetTradeSkillInfo(i)) end
+    end
+    if GetNumCrafts and GetCraftInfo then
+        for i = 1, math.min(tonumber(GetNumCrafts()) or 0, 500) do add(GetCraftInfo(i)) end
+    end
+    return changed
+end
+
+local function saved_trainers()
+    local o = WC.db and WC.db.observed
+    return type(o) == "table" and type(o.trainers) == "table" and o.trainers or {}
+end
+
+-- A recipe is known when this session saw it learned or listed, or the saved trainer capture lists it as "used".
+local function recipe_known(n)
+    if WC.errandState.recipes[n] then return true end
+    for _, t in ipairs(saved_trainers()) do
+        for _, o in ipairs(type(t) == "table" and t.offers or {}) do
+            if o.state == "used" and lower(o.name) == n then return true end
+        end
+    end
+    return false
+end
+
+-- True when the newest class-trainer reading (this session's, or a saved one taken after the plan was written) is clear.
+local function class_cleared(generated)
+    local best = WC.errandState.class
+    for _, t in ipairs(saved_trainers()) do
+        local at = type(t) == "table" and tonumber(t.capturedAt)
+        if at and at >= (generated or 0) then
+            local clear = class_clear(t.offers)
+            if clear ~= nil and (not best or at > (best.at or 0)) then best = { clear = clear, at = at } end
+        end
+    end
+    return best ~= nil and best.clear == true
+end
+
+local function errand_kind(step)
+    if step.kind ~= "errand" then return nil end
+    if step.errand == "train" or step.errand == "profession" then return step.errand end
+    for _, e in ipairs(WC.plan and WC.plan.errands or {}) do
+        if e.n and e.n == step.n and (e.kind == "train" or e.kind == "profession") then return e.kind end
+    end
+end
+
+-- True when a train or profession errand is already done in the game: its skill rank reached, its recipe learned, or
+-- (a bare "train at your class trainer") the class trainer has nothing left available.
+function WC.ErrandDone(step)
+    local kind = errand_kind(step)
+    if not kind then return false end
+    local label = lower(step.label) or ""
+    local st = WC.errandState
+    if not st.skills then WC.ReadSkillRanks() end
+    local paren = label:match("%(([^)]+)%)")
+    if paren then
+        local rank = RANK_MAX[trim(paren)]
+        if rank then
+            for name, max in pairs(st.skills or {}) do
+                if label:find(name, 1, true) and max >= rank then return true end
+            end
+            return false
+        end
+        return recipe_known(trim(paren))
+    end
+    local target = label:match("^learn%s+(.-)%s+in%s") or label:match("^learn%s+(.+)$")
+    if target then return recipe_known(trim(target)) end
+    if kind == "train" then return class_cleared(WC.plan and WC.plan.generated) end
+    return false
+end
+
 -- True when a plan step is not wanted on the plan: its quest is hidden, or out of reach. Never errors (live path).
 function WC.StepDismissed(step)
     local ok, v = pcall(function()
         if type(step) ~= "table" then return false end
+        if WC.ErrandDone(step) then return true end
         local ids = (step.questIDs and #step.questIDs > 0) and step.questIDs or { step.questID }
         local any
         for _, id in ipairs(ids) do
@@ -182,6 +331,20 @@ end
 local function redraw()
     if WC.ApplySettings then WC.ApplySettings() elseif WC.Refresh then WC.Refresh() end
 end
+
+local errandFrame = CreateFrame("Frame")
+for _, e in ipairs({ "SKILL_LINES_CHANGED", "TRAINER_SHOW", "TRAINER_UPDATE", "TRADE_SKILL_UPDATE", "CRAFT_UPDATE" }) do
+    pcall(errandFrame.RegisterEvent, errandFrame, e) -- a client without an event just skips it
+end
+errandFrame:SetScript("OnEvent", function(_, event)
+    if not WC.plan then return end
+    local ok, changed = pcall(function()
+        if event == "SKILL_LINES_CHANGED" then return WC.ReadSkillRanks() end
+        if event == "TRAINER_SHOW" or event == "TRAINER_UPDATE" then return WC.NoteTrainerWindow(WC.ReadTrainerWindow()) end
+        return WC.ReadRecipeLists()
+    end)
+    if ok and changed then pcall(redraw) end
+end)
 
 function WC.HideQuest(id)
     id = tonumber(id)

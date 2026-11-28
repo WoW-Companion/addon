@@ -201,7 +201,7 @@ function WC.SeenReadTrainer()
     if not g then return false end
     local list = section("trainers")
     if not list then return false end
-    local rec = { offers = {} }
+    local rec = { offers = {}, capturedAt = time() }
     fill_npc(rec, g)
     for i = 1, math.min(GetNumTrainerServices() or 0, WC.SEEN_OFFER_CAP) do
         WC.SeenRaw("trainer", "GetTrainerServiceInfo", GetTrainerServiceInfo(i))
@@ -614,7 +614,11 @@ local function open_window(win)
 end
 
 local function update_window(win)
-    if open[win] then schedule(win, UPDATE_DELAY) end
+    if not open[win] then return end
+    -- A trainer update is a service just learned: read it now, since the window may close before the delayed read
+    -- (the saved capture then said "available" for something already learned), and again once the list settles.
+    if win == "trainer" then read(win) end
+    schedule(win, UPDATE_DELAY)
 end
 
 local function close_window(win)

@@ -8373,6 +8373,92 @@ cases[#cases + 1] = { "errands: completing the stop hides its sub-line", functio
     assert(#WC.ChoresFor({ WC.plan.steps[2] }) == 0)
 end }
 
+local function trainer_plan(steps_label)
+    local WC = panel_client("trainerrands")
+    WC.plan.steps[3].label = steps_label or WC.plan.steps[3].label
+    QUESTS[30] = "ready"
+    return WC
+end
+local function num_rows(WC)
+    local n = 0
+    for _, l in ipairs(panel_lines(WC)) do
+        if l:find("^[^ ]*%d · ") or l:find("^|c%x%x%x%x%x%x%x%x%[%d+%]|r %d · ") then n = n + 1 end
+    end
+    return n
+end
+local function skill_lines(max)
+    GetNumSkillLines = function() return 2 end
+    GetSkillLineInfo = function(i)
+        if i == 1 then return "Professions", true end
+        return "Leatherworking", false, true, 190, 0, 0, max
+    end
+end
+
+cases[#cases + 1] = { "errands: the Thunder Bluff plan renders exactly three rows numbered one to three", function()
+    local WC = trainer_plan()
+    local lines = panel_lines(WC)
+    assert(num_rows(WC) == 3, table.concat(lines, "\n"))
+    for n = 1, 3 do assert(count_of(lines, n .. " \194\183 ") == 1, table.concat(lines, "\n")) end
+    assert(#WC.plan.steps == 3, "an errand entry that names a step labels it, never adds one")
+end }
+
+cases[#cases + 1] = { "errands: a rank errand is dismissed when the skill's max rank rises", function()
+    skill_lines(150)
+    local WC = trainer_plan("Train Leatherworking (Expert) with Una")
+    WC.ReadSkillRanks()
+    assert(not WC.StepDismissed(WC.plan.steps[3]) and num_rows(WC) == 3)
+    skill_lines(225)
+    Stub.fire(frames, "SKILL_LINES_CHANGED")
+    assert(WC.StepDismissed(WC.plan.steps[3]))
+    WC.Refresh()
+    assert(num_rows(WC) == 2, table.concat(panel_lines(WC), "\n"))
+end }
+
+cases[#cases + 1] = { "errands: a learn errand is dismissed when the trainer service turns used", function()
+    local WC = trainer_plan("Train Leatherworking (Cured Heavy Hide) with Tarn")
+    seen_trainer({ { name = "Cured Heavy Hide", state = "available", skill = "Leatherworking", id = 3818 } })
+    Stub.fire(frames, "TRAINER_SHOW")
+    assert(not WC.StepDismissed(WC.plan.steps[3]))
+    seen_trainer({ { name = "Cured Heavy Hide", state = "used", skill = "Leatherworking", id = 3818 } })
+    Stub.fire(frames, "TRAINER_UPDATE")
+    assert(WC.StepDismissed(WC.plan.steps[3]))
+    WC.Refresh()
+    assert(num_rows(WC) == 2, table.concat(panel_lines(WC), "\n"))
+end }
+
+cases[#cases + 1] = { "errands: a learn errand is dismissed when the recipe is listed", function()
+    local WC = trainer_plan("Train Leatherworking (Cured Heavy Hide) with Tarn")
+    GetNumTradeSkills = function() return 2 end
+    GetTradeSkillInfo = function(i) if i == 1 then return "Leather", "header" end return "Cured Heavy Hide", "optimal" end
+    Stub.fire(frames, "TRADE_SKILL_UPDATE")
+    assert(WC.StepDismissed(WC.plan.steps[3]))
+    GetNumTradeSkills, GetTradeSkillInfo = nil, nil
+end }
+
+cases[#cases + 1] = { "errands: the class train errand is dismissed when no class service stays available", function()
+    local WC = trainer_plan()
+    seen_trainer({ { name = "Bloodrage", state = "available", id = 2687 }, { name = "Heroic Strike", state = "unavailable", reqLevel = 20, id = 78 } })
+    Stub.fire(frames, "TRAINER_SHOW")
+    assert(not WC.StepDismissed(WC.plan.steps[2]))
+    seen_trainer({ { name = "Bloodrage", state = "used", id = 2687 }, { name = "Heroic Strike", state = "unavailable", reqLevel = 20, id = 78 } })
+    Stub.fire(frames, "TRAINER_UPDATE")
+    assert(WC.StepDismissed(WC.plan.steps[2]) and not WC.StepDismissed(WC.plan.steps[3]))
+    WC.Refresh()
+    assert(num_rows(WC) == 2, table.concat(panel_lines(WC), "\n"))
+end }
+
+cases[#cases + 1] = { "seen: a trainer update refreshes the saved capture at once and stamps it", function()
+    local WC = seen_client()
+    seen_trainer({ { name = "Cured Heavy Hide", state = "available", skill = "Leatherworking", id = 3818 } })
+    Stub.fire(frames, "TRAINER_SHOW")
+    seen_trainer({ { name = "Cured Heavy Hide", state = "used", skill = "Leatherworking", id = 3818 } })
+    C_Timer = { After = function() end } -- the delayed read never runs: the update itself must save it
+    Stub.fire(frames, "TRAINER_UPDATE")
+    C_Timer = nil
+    local t = WoWCompanionDB.observed.trainers
+    assert(#t == 1 and t[1].offers[1].state == "used" and type(t[1].capturedAt) == "number")
+end }
+
 local failed = 0
 for _, c in ipairs(cases) do
     local ok, err = pcall(c[2])
