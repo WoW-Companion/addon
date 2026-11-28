@@ -719,6 +719,11 @@ function WC.PanelSections(mapID, px, py)
 
     -- TRIPS: each quest once, ready counted from the live log when the plan lists the quests.
     local firstTrip, travelTrip
+    local function trip_head(zone, count, ready)
+        local head = string.format(count == 1 and L.TRIP_HEAD_ONE or L.TRIP_HEAD, zone, count)
+        if ready > 0 then head = head .. string.format(L.TRIP_HEAD_READY, ready) end
+        return head
+    end
     for i, t in ipairs(p.trips or {}) do
         local quests, ready = {}, 0
         for _, id in ipairs(t.questIDs or {}) do
@@ -739,14 +744,35 @@ function WC.PanelSections(mapID, px, py)
         if #t.questIDs == 0 then ready = t.ready end
         if count > 0 or #t.questIDs == 0 then
             local zone = trip_zone(t)
-            local head = string.format(count == 1 and L.TRIP_HEAD_ONE or L.TRIP_HEAD, zone, count)
-            if ready > 0 then head = head .. string.format(L.TRIP_HEAD_READY, ready) end
-            local trip = { key = (t.map or zone) .. ":" .. i, zone = zone, map = t.map, head = head, reason = t.reason,
-                quests = quests, travel = t.travel or {}, instance = t.instance }
+            local trip = { key = (t.map or zone) .. ":" .. i, zone = zone, map = t.map, head = trip_head(zone, count, ready), reason = t.reason,
+                quests = quests, travel = t.travel or {}, instance = t.instance, count = count, ready = ready }
             if hereMap and t.map == hereMap then trip.travel = {} end -- a trip into this very zone needs no travel line
             S.trips[#S.trips + 1] = trip
             firstTrip = firstTrip or trip
             if #trip.travel > 0 then travelTrip = travelTrip or trip end
+        end
+    end
+
+    -- A quest accepted outside the plan, routed live from its guide, with its work in another zone: it joins that
+    -- zone's trip (a new one when the plan has none there). Display only.
+    for _, st in ipairs(p.live or {}) do
+        local id, map = st.questID or 0, tonumber(st.map)
+        if id > 0 and map and map ~= 0 and map ~= hereMap and not seen[id] and not WC.StepIsNote(st)
+            and not WC.QuestHidden(id) and not WC.StepDismissed(st) then
+            seen[id] = true
+            local ready = WC.PlanQuestState(id) == "ready"
+            local trip
+            for _, t in ipairs(S.trips) do if t.map == map then trip = t break end end
+            if not trip then
+                local zone = zone_name(map)
+                trip = { key = map .. ":live", zone = zone, map = map, reason = nil, quests = {}, travel = {}, count = 0, ready = 0 }
+                S.trips[#S.trips + 1] = trip
+                firstTrip = firstTrip or trip
+            end
+            trip.quests[#trip.quests + 1] = { id = id, name = WC.QuestTitle(id) or st.quest or L.QUEST_UNKNOWN:format(id), ready = ready }
+            trip.count = trip.count + 1
+            if ready then trip.ready = trip.ready + 1 end
+            trip.head = trip_head(trip.zone, trip.count, trip.ready)
         end
     end
 

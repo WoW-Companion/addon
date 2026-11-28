@@ -67,7 +67,7 @@ function WC.ParseGuidance(g)
                 local spot = guided_spot(o)
                 if spot then objs[#objs + 1] = spot end
             end
-            out[id] = { questID = id, quest = plain(e.quest or ""), class = e.class == true, steps = id_list(e.steps),
+            out[id] = { questID = id, quest = plain(e.quest or ""), class = e.class == true, planned = e.planned ~= false, steps = id_list(e.steps),
                 objectives = objs, turnin = guided_spot(e.turnin),
                 after = type(e.after) == "string" and e.after ~= "" and plain(e.after) or nil, trip = trip_fields(e) }
             any = true
@@ -440,7 +440,7 @@ function WC.ParsePlan(plan, player)
     end
     local exit, trips, parked, find, errands = WC.ParsePanelFields(entry)
     local flights, start = WC.ParseLiveFields(entry)
-    return steps, nil, tonumber(plan.generated) or 0, WC.ParseGuidance(entry.guidance), WC.ParseHere(entry.here), WC.ParseLater(entry.later),
+    return steps, nil, tonumber(plan.generated) or 0, WC.ParseGuidance(entry.guidance or entry.guides), WC.ParseHere(entry.here), WC.ParseLater(entry.later),
         WC.ParseFinishers(entry.finishers), WC.ParseZones(entry.zones, steps), exit, trips, parked, find, errands, flights, start, #chores > 0 and chores or nil
 end
 
@@ -1070,6 +1070,7 @@ local function live_step(p, g, state)
     else
         spot, done, total = open_objective(g, g.questID)
         kind = "objective"
+        if not spot and not g.planned and #g.objectives == 0 then spot, kind = g.turnin, "turnin" end -- an extra guide with only a turn-in
     end
     if not spot then return nil end
     local approx

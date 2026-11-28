@@ -7684,6 +7684,94 @@ cases[#cases + 1] = { "panel plan: a live turn-in drops the step from HERE witho
     assert(not after:find("Pick up Quest 12", 1, true), after)
 end }
 
+-- A quest accepted outside the plan is routed at once from its guide (planned = false).
+local function stop_quests(S)
+    local ids = {}
+    if S.now then for _, st in ipairs(S.now.steps or { S.now.step }) do ids[#ids + 1] = st.questID end end
+    for _, stop in ipairs(S.here.stops) do
+        for _, st in ipairs(stop.group and stop.group.steps or { stop.step }) do ids[#ids + 1] = st.questID end
+    end
+    return ids
+end
+local function has_id(list, id) for _, v in ipairs(list) do if v == id then return true end end return false end
+local function trip_has(S, id)
+    for _, t in ipairs(S.trips) do for _, q in ipairs(t.quests) do if q.id == id then return true end end end
+    return false
+end
+
+cases[#cases + 1] = { "accepted outside the plan: a ready guided quest adds one HERE turn-in, numbered and drawn", function()
+    local WC = panel_client("guides")
+    QUESTS[41] = "ready"
+    Stub.fire(frames, "QUEST_ACCEPTED", 1, 41)
+    local live = WC.plan.live
+    assert(#live == 1 and live[1].kind == "turnin" and live[1].questID == 41, "only the turn-in")
+    local S = WC.PanelSections(7001, 50, 50)
+    assert(has_id(stop_quests(S), 41), "in NOW or HERE")
+    assert(#WC.UnplannedQuests() == 0, "routed, so not Unplanned")
+    WC.db.settings.planLive = true
+    local groups = WC.MapBadgeGroups(7001, 50, 50)
+    local num
+    for _, g in ipairs(groups) do for _, s in ipairs(g.steps) do if s.questID == 41 then num = groups.nums.byStep[s] end end end
+    assert(num, "numbered in the shared live numbering")
+    local text = table.concat(panel_lines(WC), "\n")
+    assert(text:find("Quest 41", 1, true) or text:find("Test Smith", 1, true), text)
+end }
+
+cases[#cases + 1] = { "accepted outside the plan: a guided quest with objectives adds them first", function()
+    local WC = panel_client("guides")
+    QUESTS[40] = "active"
+    C_QuestLog.GetQuestObjectives = function() return { { text = "0/1 Test Imp slain", numFulfilled = 0, numRequired = 1, finished = false } } end
+    Stub.fire(frames, "QUEST_ACCEPTED", 1, 40)
+    local live = WC.plan.live
+    assert(#live == 1 and live[1].kind == "objective" and live[1].label == "Kill Test Imp", "the objective, not the turn-in")
+    assert(has_id(stop_quests(WC.PanelSections(7001, 50, 50)), 40))
+    C_QuestLog.GetQuestObjectives = function() return { { text = "1/1 Test Imp slain", numFulfilled = 1, numRequired = 1, finished = true } } end
+    QUESTS[40] = "ready"
+    Stub.fire(frames, "QUEST_LOG_UPDATE")
+    assert(#WC.plan.live == 1 and WC.plan.live[1].kind == "turnin", "then the turn-in")
+end }
+
+cases[#cases + 1] = { "accepted outside the plan: a guided quest in another zone joins that trip", function()
+    local WC = panel_client("guides")
+    QUESTS[42] = "active"
+    C_QuestLog.GetQuestObjectives = function() return { { text = "0/1 Far Idol", numFulfilled = 0, numRequired = 1, finished = false } } end
+    Stub.fire(frames, "QUEST_ACCEPTED", 1, 42)
+    local S = WC.PanelSections(7001, 50, 50)
+    assert(trip_has(S, 42) and trip_has(S, 30), "the Otherisle trip holds both")
+    assert(not has_id(stop_quests(S), 42), "not in HERE")
+    assert(#WC.UnplannedQuests() == 0)
+    assert(#S.trips == 1, "no second trip")
+end }
+
+cases[#cases + 1] = { "accepted outside the plan: no guide keeps the Unplanned line", function()
+    local WC = panel_client("guides")
+    QUESTS[99] = "active"
+    Stub.fire(frames, "QUEST_ACCEPTED", 1, 99)
+    assert(#WC.plan.live == 0)
+    local list = WC.UnplannedQuests()
+    assert(#list == 1 and list[1].id == 99)
+    assert(WC.UnplannedRows({}, 10)[1].right == "Unplanned")
+end }
+
+cases[#cases + 1] = { "accepted outside the plan: turning in removes the steps", function()
+    local WC = panel_client("guides")
+    QUESTS[41] = "ready"
+    Stub.fire(frames, "QUEST_ACCEPTED", 1, 41)
+    assert(#WC.plan.live == 1)
+    QUESTS[41] = "turnedin"
+    Stub.fire(frames, "QUEST_TURNED_IN", 41)
+    assert(#WC.plan.live == 0)
+    assert(not has_id(stop_quests(WC.PanelSections(7001, 50, 50)), 41))
+end }
+
+cases[#cases + 1] = { "accepted outside the plan: a quest already in the log at load is routed too", function()
+    QUESTS = nil
+    local WC = plan_client("guides")
+    QUESTS[41] = "ready"
+    WC.PlanInit()
+    assert(#WC.plan.live == 1 and WC.plan.live[1].questID == 41)
+end }
+
 cases[#cases + 1] = { "panel plan: when every HERE step is done the zone-done line leads and the first trip's travel is NOW", function()
     local WC = panel_client()
     for _, n in ipairs({ 1, 2, 3, 4 }) do WC.plan.done[n] = true end

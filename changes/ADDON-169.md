@@ -1,0 +1,3 @@
+- A quest accepted outside the plan is routed at once from its guide, with no save or reload.
+- Its steps go into HERE on this map, or into the trip for its zone, numbered like the rest.
+- Without a guide it still shows as Unplanned; turning the quest in removes its steps.
