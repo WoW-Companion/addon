@@ -1162,7 +1162,10 @@ cases[#cases + 1] = { "live plan: abandoning clears pick-up and objective marks;
     assert(WC.plan.done[1] and WC.plan.done[2] and not WC.plan.done[3])
     QUESTS[10] = nil
     Stub.fire(frames, "QUEST_REMOVED", 10)
-    assert(not WC.plan.done[1] and not WC.plan.done[2] and WC.PlanNext().n == 1, "abandon un-marks")
+    assert(not WC.plan.done[1] and not WC.plan.done[2], "abandon un-marks")
+    assert(WC.QuestHidden(10) and WC.PlanNext().n ~= 1, "and hides the quest, so its pickup is not offered")
+    WC.UnhideQuest(10)
+    assert(WC.PlanNext().n == 1, "unhide offers the pickup again")
     QUESTS[10] = "active"
     Stub.fire(frames, "QUEST_ACCEPTED", 1, 10)
     assert(WC.plan.done[1] and not WC.plan.done[2], "re-accept re-marks")
@@ -7919,6 +7922,75 @@ cases[#cases + 1] = { "hide: removes the quest from HERE and the map badges, lis
     assert(next(pp.hidden) == nil)
 end }
 
+-- ADDON-162: abandoning drops a quest's steps live and hides it; a turn-in never hides.
+local function abandon_setup()
+    local WC = levels_client()
+    QUESTS[10] = "active"
+    Stub.fire(frames, "QUEST_ACCEPTED", 1, 10)
+    WC.PlanScan()
+    return WC
+end
+local function step_ns(WC, id)
+    local S = WC.PanelSections(7001, 50, 50)
+    local n = {}
+    for _, st in ipairs(S.here.stops) do
+        for _, s in ipairs(st.group.steps) do if s.questID == id then n[#n + 1] = s.kind end end
+    end
+    if S.now and S.now.step and S.now.step.questID == id then n[#n + 1] = S.now.step.kind end
+    return n, S
+end
+
+cases[#cases + 1] = { "abandon: the quest's turn-in leaves NOW, HERE and the map at once, numbering stays dense", function()
+    local WC = abandon_setup()
+    assert(#step_ns(WC, 10) > 0 and badge_quests(WC)[10])
+    QUESTS[10] = nil -- gone from the log, before the abandon is decided
+    assert(WC.StepDismissed(WC.plan.steps[2]) and not WC.StepDismissed(WC.plan.steps[1]), "turn-in dismissed, pickup is not")
+    WC.db.settings.planLive = true -- live order numbers the badges densely
+    WC.HideQuest(10) -- what decide() does a moment later
+    local n = step_ns(WC, 10)
+    assert(#n == 0 and not badge_quests(WC)[10], "gone from the panel and the map")
+    local seen, n = {}, 0
+    for _, g in ipairs(WC.MapBadgeGroups(7001)) do
+        for d in WC.PinLabel(g.steps):gmatch("%d+") do
+            local l = tonumber(d)
+            seen[l] = true
+            if l > n then n = l end
+        end
+    end
+    assert(n >= 1, "badges remain")
+    for i = 1, n do assert(seen[i], "map numbering has a gap at " .. i) end
+end }
+
+cases[#cases + 1] = { "abandon: QUEST_REMOVED hides the quest, LATER says why, Unhide brings its pickup back", function()
+    local WC = abandon_setup()
+    QUESTS[10] = nil
+    Stub.fire(frames, "QUEST_REMOVED", 10)
+    local pp = WC.db.characters["Testrealm:Thrall"].planPrefs
+    assert(pp.hidden[10] == true)
+    local S = WC.PanelSections(7001, 50, 50)
+    local found
+    for _, l in ipairs(S.later) do
+        if l.text:find("Abandoned: hidden from the plan (unhide in Plan settings)", 1, true) then found = true end
+    end
+    assert(found, "LATER line")
+    assert(#step_ns(WC, 10) == 0)
+    WC.UnhideQuest(10)
+    local n = step_ns(WC, 10)
+    local has = false
+    for _, k in ipairs(n) do if k == "pickup" then has = true end end
+    assert(has and badge_quests(WC)[10], table.concat(n, ","))
+end }
+
+cases[#cases + 1] = { "abandon: a turn-in never hides anything", function()
+    local WC = abandon_setup()
+    QUESTS[10] = "turnedin"
+    Stub.fire(frames, "QUEST_TURNED_IN", 10)
+    Stub.fire(frames, "QUEST_REMOVED", 10)
+    local pp = WC.db.characters["Testrealm:Thrall"].planPrefs
+    assert(not pp or not pp.hidden or next(pp.hidden) == nil, "nothing hidden")
+    assert(not WC.StepDismissed(WC.plan.steps[2]))
+end }
+
 cases[#cases + 1] = { "reach: the live filter hides a quest above the reach, spares one in the log, and No limit shows all", function()
     local WC = levels_client()
     assert(badge_quests(WC)[14] and badge_quests(WC)[12])
@@ -8014,7 +8086,7 @@ cases[#cases + 1] = { "reach: a quest with no level is kept; numbering stays den
     local WC = levels_client()
     QUESTS[14] = "active"
     WC.SetSetting("planReach", 1)
-    local nolevel = { questID = 99, kind = "objective" }
+    local nolevel = { questID = 99, kind = "pickup" }
     assert(not WC.StepDismissed(nolevel))
     local seen, n = {}, 0
     for _, g in ipairs(WC.MapBadgeGroups(7001)) do
