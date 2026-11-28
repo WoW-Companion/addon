@@ -52,7 +52,7 @@ in percent (the npc stands within a few yards) rounded to 0.1.
 ```lua
 observed.trainers = {  -- at most 300 trainers; opening a trainer again replaces its record
   { npc = <creature id>, name = "<name>", map = <uiMapID>, x, y, reaction = <1..8>, faction = "Alliance" | "Horde",
-    t = <unix s>,
+    t = <unix s>, capturedAt = <unix s>,   -- capturedAt: the last read of this trainer; rewritten on every trainer update
     offers = {         -- at most 200 per trainer: class and profession trainers alike
       { name = "<service>", rank = "<subtext>", state = "available" | "unavailable" | "used",
         cost = <copper>, level = <required level>, icon = <file id>,

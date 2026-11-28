@@ -283,7 +283,9 @@ end
 function WC.ParseChores(entry)
     local attached, alone = {}, {}
     for _, e in ipairs(type(entry) == "table" and type(entry.errands) == "table" and entry.errands or {}) do
-        local label = type(e) == "table" and type(e.label) == "string" and e.label ~= "" and plain(e.label)
+        local own = type(e) == "table" and tonumber(e.n or e.step) -- an entry that names a plan step labels it: never a row of its own
+        local labels = own and own >= 1 and own == math.floor(own) and own <= #(entry.steps or {})
+        local label = not labels and type(e) == "table" and type(e.label) == "string" and e.label ~= "" and plain(e.label)
         if label then
             local kind = type(e.kind) == "string" and e.kind:lower() or "errand"
             local npc = type(e.npc) == "string" and e.npc ~= "" and plain(e.npc) or nil

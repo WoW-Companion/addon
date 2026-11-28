@@ -1,0 +1,3 @@
+- Training and recipe errands drop off the panel and map as soon as you train or learn them.
+- The saved trainer capture refreshes on every trainer update and records when it was taken.
+- A plan errand that labels a step no longer adds a second row; rows match the map badges.
