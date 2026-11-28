@@ -147,7 +147,8 @@ function WC.UnplannedQuests()
     local saved = WC.PlanSaveTime()
     local out = {}
     for _, id in ipairs(order) do
-        if ids[id] and not in_plan(id) then
+        local guided = WC.plan.guidance and WC.plan.guidance[id] -- a guide routes it live: no "Unplanned" line
+        if ids[id] and not in_plan(id) and not guided then
             local st = WC.PlanQuestState(id)
             if st == "active" or st == "ready" then
                 local title = WC.QuestTitle and WC.QuestTitle(id)
