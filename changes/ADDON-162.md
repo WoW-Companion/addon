@@ -1,0 +1,2 @@
+- Abandoning a quest drops its steps from the panel and map at once.
+- An abandoned quest is hidden from the plan: LATER says so; unhide it in Plan settings.

@@ -152,6 +152,19 @@ function WC.QuestOutOfReach(id)
     return e ~= nil and out_of_reach(id, e.level, e.elite)
 end
 
+-- True when an objective or turn-in step's quest has left the log without being turned in (abandoned): the client
+-- says "none" and the quest was in the log (seen there this session) or has no pick-up still ahead in the plan.
+function WC.StepQuestGone(step, id)
+    if not (step.kind == "objective" or step.kind == "turnin") or not WC.LogKnown() then return false end
+    if WC.PlanQuestState(id) ~= "none" then return false end
+    if WC.wasInLog[id] then return true end
+    local p = WC.plan
+    for _, s in ipairs(p and p.steps or {}) do
+        if s.kind == "pickup" and s.questID == id and not (p.done and p.done[s.n]) then return false end
+    end
+    return true
+end
+
 -- True when a plan step is not wanted on the plan: its quest is hidden, or out of reach. Never errors (live path).
 function WC.StepDismissed(step)
     local ok, v = pcall(function()
@@ -161,7 +174,7 @@ function WC.StepDismissed(step)
         for _, id in ipairs(ids) do
             id = tonumber(id)
             if id and id > 0 then
-                if not (WC.QuestHidden(id) or out_of_reach(id, step.level, step.elite)) then return false end
+                if not (WC.QuestHidden(id) or out_of_reach(id, step.level, step.elite) or WC.StepQuestGone(step, id)) then return false end
                 any = true
             end
         end
@@ -190,6 +203,8 @@ function WC.UnhideQuest(id)
     local pp = WC.PlanPrefs(false)
     if not (pp and pp.hidden[id]) then return false end
     pp.hidden[id] = nil
+    WC.wasInLog[id] = nil
+    WC.abandonedHidden[id] = nil
     pp.updated = time and time() or nil
     redraw()
     return true
@@ -199,6 +214,7 @@ function WC.UnhideAll()
     local pp = WC.PlanPrefs(false)
     if not pp then return end
     pp.hidden = {}
+    WC.wasInLog, WC.abandonedHidden = {}, {}
     pp.updated = time and time() or nil
     redraw()
 end
@@ -561,6 +577,12 @@ function WC.PanelSections(mapID, px, py)
         if not seen[q.questID] and not WC.QuestHidden(q.questID) then
             seen[q.questID] = true
             S.later[#S.later + 1] = { id = q.questID, text = string.format(L.LATER_LINE, q.quest ~= "" and q.quest or (WC.QuestTitle(q.questID) or L.QUEST_UNKNOWN:format(q.questID)), q.why) }
+        end
+    end
+    -- LATER, too: a quest the player abandoned, hidden from the plan until unhidden.
+    for _, h in ipairs(S.hidden) do
+        if WC.QuestAbandoned(h.id) then
+            S.later[#S.later + 1] = { id = h.id, name = h.name, text = string.format(L.LATER_LINE, h.name or L.QUEST_UNKNOWN:format(h.id), L.LATER_ABANDONED) }
         end
     end
     -- LATER, too: a quest in the log that the reach dropped from the plan above. Display only; the game is never touched.

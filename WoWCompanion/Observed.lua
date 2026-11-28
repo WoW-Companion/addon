@@ -106,9 +106,25 @@ function WC.ObserveQuestEvent(event, a, b)
             if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and C_QuestLog.IsQuestFlaggedCompleted(id) then return end
             unplanned[id] = nil
             WC.ObservedAdd("abandoned", id, false, { map = map, x = x, y = y })
+            WC.abandonedHidden[id] = true
+            WC.HideQuest(id) -- an abandon is a choice to skip: not offered again (Unhide in Plan settings)
         end
         if C_Timer and C_Timer.After then C_Timer.After(REMOVED_WAIT, decide) else decide() end
     end
+end
+
+-- True when the quest was abandoned and is still hidden for it: this session's abandon, else the newest logged event.
+function WC.QuestAbandoned(id)
+    if WC.abandonedHidden[id] then return true end
+    local o = WC.db and type(WC.db.observed) == "table" and WC.db.observed.events or {}
+    local me = UnitName and UnitName("player")
+    for i = #o, 1, -1 do
+        local e = o[i]
+        if type(e) == "table" and e.questID == id and (e.character == nil or e.character == "" or e.character == me) then
+            return e.ev == "abandoned"
+        end
+    end
+    return false
 end
 
 -- The quests accepted outside the plan that are still open: replays the log and this session's accepts, drops

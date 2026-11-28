@@ -449,6 +449,9 @@ local function log_known()
     local q = C_QuestLog
     return q ~= nil and type(q.IsQuestFlaggedCompleted) == "function" and type(q.GetLogIndexForQuestID) == "function"
 end
+WC.LogKnown = log_known
+WC.wasInLog = {}        -- quest id -> true once seen in the log this session (an abandon then drops its steps live)
+WC.abandonedHidden = {} -- quest id -> true when this session's abandon hid it
 
 -- The quest's objectives as { text, have, need, finished } (read only), or nil when the client cannot say.
 function WC.QuestObjectives(questID)
@@ -947,6 +950,7 @@ function WC.PlanScan(keep)
             end
         elseif s.questID > 0 then
             local st = WC.PlanQuestState(s.questID)
+            if st == "active" or st == "ready" then WC.wasInLog[s.questID] = true end
             if not p.done[s.n] then
                 local done = (s.kind == "pickup" and st ~= "none")
                     or (s.kind == "objective" and (st == "ready" or st == "turnedin"))
