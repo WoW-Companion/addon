@@ -8310,8 +8310,10 @@ cases[#cases + 1] = { "live order: panel, map badges and next line agree on one 
     for n in pairs(badge) do assert(panel[n], "badge " .. n .. " has no panel row") end
     for n in pairs(panel) do assert(badge[n] or n > #groups, "panel row " .. n .. " has no badge") end
     assert(S.now.step and groups[1].steps[1] == S.now.step or S.now.step.n == groups[1].steps[1].n, "NOW is the first stop")
-    assert(unplacedRow and unplacedRow:find("Locate the camp (somewhere in Testisle) (no map spot)", 1, true), "no doubled place: " .. tostring(unplacedRow))
-    assert(not unplacedRow:find("in Testisle in Testisle", 1, true))
+    assert(not unplacedRow, "an unplaced objective is a note, not a numbered row: " .. tostring(unplacedRow))
+    local noteRow
+    for _, q in ipairs(S.later) do if q.id == 4 then noteRow = q.text end end -- no placed step: LATER, with its note
+    assert(noteRow and noteRow:find("Note: Locate the camp", 1, true), tostring(noteRow))
     assert(#connectors == 1 and connectors[1]:find("^%-> ride ~[%d,]+ yd N"), table.concat(connectors, "|"))
     -- a dependency already done is dropped, never shown as a wait
     WC.plan.done[1], WC.plan.done[3], WC.plan.done[5] = true, true, true
@@ -8319,6 +8321,92 @@ cases[#cases + 1] = { "live order: panel, map badges and next line agree on one 
     for _, r in ipairs(WC.PanelSectionRows(S, 7001, 50, 88)) do
         assert(not (r.text or ""):find("^after "), r.text)
     end
+end }
+
+-- Draws the live client's map with the player at (px, py); returns the route legs as badge-label pairs and the label
+-- the player's own line ends at.
+local function live_route(WC, px, py)
+    local canvas = CreateFrame("Frame", nil, UIParent)
+    canvas:SetSize(1000, 500)
+    local made, frames, create = {}, {}, CreateFrame
+    CreateFrame = function(...)
+        local f = create(...)
+        frames[#frames + 1] = f
+        local old = f.CreateLine
+        f.CreateLine = function(self) local ln = old(self); made[#made + 1] = ln; return ln end
+        return f
+    end
+    canvas.CreateLine = function() return {} end
+    LIVE_POS = { px, py }
+    WorldMapFrame = { GetCanvas = function() return canvas end, GetMapID = function() return 7001 end }
+    WC.RefreshMapPins()
+    CreateFrame, WorldMapFrame = create, nil
+    local label = {}
+    for _, f in ipairs(frames) do
+        if f.anchor and f.num and f:IsShown() then label[f.anchor] = f.num.text end
+    end
+    local lc, nc = WC.Setting("lineColor"), WC.NextLineColor()
+    local legs, now = {}, nil
+    for _, ln in ipairs(made) do
+        local c = ln.colorTexture
+        if ln.shown and c and c[1] == lc[1] and c[2] == lc[2] and c[3] == lc[3] and c[4] == WC.Setting("lineOpacity") then
+            legs[#legs + 1] = label[ln.startPoint[2]] .. ">" .. label[ln.endPoint[2]]
+        elseif c and c[1] == nc[1] and c[2] == nc[2] and c[3] == nc[3] and c[4] == WC.Setting("opacNext") and ln.endPoint then
+            now = label[ln.endPoint[2]]
+        end
+    end
+    return table.concat(legs, ","), now
+end
+
+local function route_client(px, py)
+    local WC = live_client(px, py)
+    local function st(n, q, x, y)
+        return { n = n, kind = "objective", questID = q, quest = "Quest " .. q, label = "objective " .. q, map = 7001, x = x, y = y }
+    end
+    WC.plan.steps = { st(1, 1, 10, 10), st(2, 2, 30, 50), st(3, 3, 50, 20), st(4, 4, 70, 60), st(5, 5, 90, 15) }
+    WC.plan.done = {}
+    for q = 1, 5 do QUESTS[q] = "active" end
+    return WC
+end
+
+cases[#cases + 1] = { "route lines: a live-built run draws 1>2>3>4>5, one segment per pair, and the player line goes to 1", function()
+    local WC = route_client(12, 12)
+    local legs, now = live_route(WC, 12, 12)
+    assert(legs == "1>2,2>3,3>4,4>5", legs)
+    assert(now == "1", tostring(now))
+end }
+
+cases[#cases + 1] = { "route lines: after a live re-order the segments follow the new numbers", function()
+    local WC = route_client(90, 14) -- the player starts by the last plan step, so the live order is not the plan's
+    local g = WC.MapBadgeGroups(7001, 90, 14)
+    assert(g[1].steps[1].n == 5, "the order changed: " .. live_ns(g))
+    local legs, now = live_route(WC, 90, 14)
+    assert(legs == "1>2,2>3,3>4,4>5", legs)
+    assert(now == "1", tostring(now))
+end }
+
+cases[#cases + 1] = { "notes: a reputation objective is a note, no badge, never NOW, and a quest with only notes goes to LATER", function()
+    local WC = route_client(12, 12)
+    WC.plan.steps[1] = { n = 1, kind = "objective", questID = 1, quest = "Quest 1", label = "Complete Neutral / Friendly Gelkis Clan Centaur (somewhere in Desolace)", map = 7001, x = 10, y = 10 }
+    WC.plan.steps[6] = { n = 6, kind = "objective", questID = 2, quest = "Quest 2", label = "objective 2 rep", objType = "reputation", map = 7001, x = 31, y = 51 }
+    local groups = WC.MapBadgeGroups(7001, 12, 12)
+    for _, g in ipairs(groups) do
+        for _, s in ipairs(g.steps) do assert(not WC.StepIsNote(s), "a note got a badge: " .. s.label) end
+    end
+    assert(#groups == 4, #groups)
+    assert(WC.PlanNext().n ~= 1, "NOW skips the reputation objective")
+    local S = WC.PanelSections(7001, 12, 12)
+    assert(S.now.plabel == "1", tostring(S.now.plabel))
+    assert(S.notes[1] == nil and S.notes[2] and S.notes[2][1] == "Note: Quest 2" or S.notes[2], "quest 2 keeps its note")
+    local later
+    for _, q in ipairs(S.later) do if q.id == 1 then later = q.text end end
+    assert(later and later:find("Reputation: Friendly with Gelkis Clan Centaur", 1, true), tostring(later))
+    -- quest 2 still has a placed step: its note rides under that row
+    local found
+    for _, r in ipairs(WC.PanelSectionRows(S, 7001, 12, 12)) do
+        if r.note and r.text:find("^Reputation:") then found = true end
+    end
+    assert(found, "the note row shows under a placed quest")
 end }
 
 -- ---------------------------------------------------------------- "while you're here" errands

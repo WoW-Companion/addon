@@ -325,7 +325,7 @@ end
 
 -- A step is drawn only on the map the world map is showing, and only while it is still to do.
 function WC.PinWanted(step, mapID, done)
-    return step.map == mapID and WC.HasPlace(step) and not (done and done[step.n]) and not WC.StepLocked(step)
+    return step.map == mapID and WC.HasPlace(step) and not WC.StepIsNote(step) and not (done and done[step.n]) and not WC.StepLocked(step)
 end
 
 -- A badge whose every step is approximate is drawn faded (its tooltip says "approx.").
@@ -690,10 +690,11 @@ end
 -- The one highlighted line, from the player to the next step, when that step is on the shown map. It is a
 -- brighter shade of the route colour (or the player's own pick), a little thicker, and above the other legs.
 -- Returns the new count of pooled lines in use.
-local function drawNextLine(canvas, mapID, w, h, scale, where, spot, rad, n, na, lineW, lineA, outline)
+local function drawNextLine(canvas, mapID, w, h, scale, where, spot, rad, n, na, lineW, lineA, outline, groups)
     nextLine = nil
-    local step = WC.PlanNext()
-    local target = step and step.map == mapID and where[step.n]
+    local nowGroup
+    for _, g in ipairs(groups or {}) do if g.isNext then nowGroup = g break end end
+    local target = nowGroup and where[nowGroup] -- the NOW badge: number 1 on the player's own map
     if not target then return n, na end
     local c = WC.NextLineColor()
     local pair = {}
@@ -714,7 +715,7 @@ local function drawNextLine(canvas, mapID, w, h, scale, where, spot, rad, n, na,
         pair[k] = ln
     end
     nextLine = { outline = pair[1], line = pair[2], canvas = canvas, map = mapID, w = w, h = h, scale = scale,
-        tx = spot[step.n][1], ty = spot[step.n][2], rad = rad[step.n], na = na, lineW = lineW, outline4 = outline,
+        tx = spot[nowGroup][1], ty = spot[nowGroup][2], rad = rad[nowGroup], na = na, lineW = lineW, outline4 = outline,
         head = { c[1], c[2], c[3], 1, layer = WC.Setting("opacNext") }, arrows = WC.db.settings.planArrows and arrowLayer.CreateTexture ~= nil,
         chevrons = WC.Setting("planChevrons"), arrowSize = WC.Setting("arrowSize"), chevronSize = WC.Setting("chevronSize") }
     local pm, px, py = WC.PlayerPos()
@@ -989,6 +990,7 @@ function WC.RefreshMapPins()
         for _, s in ipairs(g.steps) do stepPin[s.n] = p end
         nearPins[#nearPins + 1] = { pin = p, x = g.x, y = g.y, scale = scale }
         for _, s in ipairs(g.steps) do where[s.n], spot[s.n], rad[s.n] = p.anchor, { ox * scale, oy * scale }, r end
+        where[g], spot[g], rad[g] = p.anchor, { ox * scale, oy * scale }, r -- by group too: the route lines join groups, in the shown order
     end
     do
         local pm, px, py = WC.PlayerPos()
@@ -1063,17 +1065,21 @@ function WC.RefreshMapPins()
             if where[seq[k - 1]] ~= where[seq[k]] then leg(seq[k - 1], seq[k]) end
         end
     else
-        local prev
-        for _, s in ipairs(shown) do
-            if not (WC.plan.done and WC.plan.done[s.n]) then
-                if WC.HasPlace(s) then
-                    if prev and prev.map == mapID and s.map == mapID and where[prev.n] ~= where[s.n] then leg(prev.n, s.n) end
-                    prev = s
-                end
-            end
+        -- One segment per consecutive pair of the shown numbers (the live numbers on the player's own map, the plan's
+        -- order elsewhere), so the lines read 1 to 2, 2 to 3, and so on; two numbers on one badge draw no line.
+        local order, at = {}, {}
+        for i, s in ipairs(shown) do at[s] = i end
+        local byStep = groups.nums and groups.nums.byStep
+        for _, g in ipairs(groups) do
+            for _, s in ipairs(g.steps) do order[#order + 1] = { num = byStep and byStep[s] or at[s] or 0, g = g } end
+        end
+        table.sort(order, function(a, b) return a.num < b.num end)
+        for k = 2, #order do
+            local a, b = order[k - 1].g, order[k].g
+            if where[a] ~= where[b] then leg(a, b) end
         end
     end
-    if not foreign then n, na = drawNextLine(canvas, mapID, w, h, scale, where, spot, rad, n, na, lineW, lineA, outline) end
+    if not foreign then n, na = drawNextLine(canvas, mapID, w, h, scale, where, spot, rad, n, na, lineW, lineA, outline, groups) end
     WC.DrawGhostLines(ghosts, canvas, lineLayer, n, lineW, outline, spot, where)
 end
 

@@ -1,0 +1,4 @@
+- Map route lines now follow the numbers shown (1-2-3...), also after the live re-order.
+- The player line goes to stop 1; arrows point forward along the shown numbers.
+- Reputation and "somewhere in" objectives are notes under their quest: no badge, line or NOW.
+- A quest with only such objectives moves to LATER with its note.
