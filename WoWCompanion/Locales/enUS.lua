@@ -740,6 +740,10 @@ local L = {
     WHATS_NEW_0_6_77_1 = "Training and recipe errands drop off the panel and map as soon as you train or learn them.",
     WHATS_NEW_0_6_77_2 = "The saved trainer capture refreshes on every trainer update and records when it was taken.",
     WHATS_NEW_0_6_77_3 = "A plan errand that labels a step no longer adds a second row; rows match the map badges.",
+    WHATS_NEW_0_6_78_1 = "Map route lines now follow the numbers shown (1-2-3...), also after the live re-order.",
+    WHATS_NEW_0_6_78_2 = "The player line goes to stop 1; arrows point forward along the shown numbers.",
+    WHATS_NEW_0_6_78_3 = "Reputation and \"somewhere in\" objectives are notes under their quest: no badge, line or NOW.",
+    WHATS_NEW_0_6_78_4 = "A quest with only such objectives moves to LATER with its note.",
 }
 
 WC.L = setmetatable(L, { __index = function(_, key) return key end })
