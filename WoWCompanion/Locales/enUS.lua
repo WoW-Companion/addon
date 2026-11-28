@@ -733,6 +733,8 @@ local L = {
     WHATS_NEW_0_6_75_1 = "The capture records which quest log entries are elite or group (elite, group).",
     WHATS_NEW_0_6_75_2 = "Elite quests show their level as \"[33+]\" on the panel, NOW, HERE, LATER, TRIPS and the map.",
     WHATS_NEW_0_6_75_3 = "\"Include elite quests\" off now moves elite quests in your log to LATER as \"Elite: needs a group\".",
+    WHATS_NEW_0_6_76_1 = "Abandoning a quest drops its steps from the panel and map at once.",
+    WHATS_NEW_0_6_76_2 = "An abandoned quest is hidden from the plan: LATER says so; unhide it in Plan settings.",
 }
 
 WC.L = setmetatable(L, { __index = function(_, key) return key end })
