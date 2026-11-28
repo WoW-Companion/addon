@@ -735,6 +735,9 @@ local L = {
     WHATS_NEW_0_6_75_3 = "\"Include elite quests\" off now moves elite quests in your log to LATER as \"Elite: needs a group\".",
     WHATS_NEW_0_6_76_1 = "Abandoning a quest drops its steps from the panel and map at once.",
     WHATS_NEW_0_6_76_2 = "An abandoned quest is hidden from the plan: LATER says so; unhide it in Plan settings.",
+    WHATS_NEW_0_6_77_1 = "Training and recipe errands drop off the panel and map as soon as you train or learn them.",
+    WHATS_NEW_0_6_77_2 = "The saved trainer capture refreshes on every trainer update and records when it was taken.",
+    WHATS_NEW_0_6_77_3 = "A plan errand that labels a step no longer adds a second row; rows match the map badges.",
 }
 
 WC.L = setmetatable(L, { __index = function(_, key) return key end })
