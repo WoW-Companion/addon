@@ -351,6 +351,40 @@ function WC.HasPlace(s)
     return not (x == 0 and y == 0)
 end
 
+-- True for an objective that is not a place to go: a reputation goal ("Complete Neutral / Friendly Gelkis Clan
+-- Centaur"), an `rep` or `reputation` objective type, or one marked unplaced or "(somewhere in ...)". Such a step is
+-- a note under its quest's row: no badge, no route line, never NOW.
+function WC.StepIsNote(s)
+    if type(s) ~= "table" or s.kind ~= "objective" then return false end
+    if s.unplaced or s.noteOnly then return true end
+    return WC.NoteKind(s) ~= nil
+end
+
+-- "rep" when the step's type or text is a reputation goal, "somewhere" for "(somewhere in X)", else nil.
+function WC.NoteKind(s)
+    local t = type(s.objType) == "string" and s.objType:lower() or ""
+    local raw = type(s.label) == "string" and s.label or ""
+    local text = raw:lower()
+    if t == "rep" or t == "reputation" or text:find("reputation", 1, true) then return "rep" end
+    for _, w in ipairs({ "neutral", "friendly", "honored", "revered", "exalted" }) do
+        if text:find("%f[%a]" .. w .. "%f[%A]%s*/") or text:find("%f[%a]" .. w .. "%s+with%f[%A]") then return "rep" end
+    end
+    if text:find("(somewhere in", 1, true) then return "somewhere" end
+end
+
+-- The note line for a step: "Reputation: Friendly with Gelkis Clan Centaur", or the step's own text.
+function WC.NoteText(s)
+    local raw = type(s.label) == "string" and s.label or ""
+    local label = raw:gsub("%s*%(somewhere in [^)]*%)%s*$", "")
+    if WC.NoteKind(s) == "rep" then
+        local body = label:gsub("^%s*[Cc]omplete%s+", "")
+        local _, goal, who = body:match("^(%a+)%s*/%s*(%a+)%s+(.+)$")
+        if goal and who then body = goal .. " with " .. who end
+        return string.format(L.NOTE_REPUTATION, body)
+    end
+    return string.format(L.NOTE_OTHER, label ~= "" and label or (s.quest or ""))
+end
+
 -- A live extra step or a number that is only an id: never a route step, so never "Step n of N".
 function WC.IsSyntheticStep(s)
     local n = type(s) == "table" and tonumber(s.n)
@@ -398,6 +432,7 @@ function WC.ParsePlan(plan, player)
                 questIDs = id_list(s.questIDs),
                 locked = s.locked == true, unlockedBy = id_list(s.unlockedBy), unlocks = id_list(s.unlocks),
                 chain = type(s.chain) == "string" and s.chain ~= "" and plain(s.chain) or nil,
+                objType = type(s.objType) == "string" and s.objType ~= "" and plain(s.objType):lower() or nil,
                 place = type(s.place) == "string" and s.place ~= "" and plain(s.place) or nil, -- 1.3: where the work is done
                 after = type(s.after) == "table" and #id_list(s.after) > 0 and id_list(s.after) or nil, -- route steps to finish first
             }
@@ -592,7 +627,7 @@ local function route_next()
     local p = WC.plan
     if not p then return end
     for _, s in ipairs(p.steps) do
-        if not p.done[s.n] and not WC.StepLocked(s) and not WC.StepUnready(s) then return s end
+        if not p.done[s.n] and not WC.StepIsNote(s) and not WC.StepLocked(s) and not WC.StepUnready(s) then return s end
     end
 end
 WC.RouteNext = route_next
@@ -666,7 +701,7 @@ local function lead_step(p, cur)
         return v
     end
     for _, s in ipairs(p.steps) do
-        if (cur.n >= 100000 or s.n > cur.n) and not p.done[s.n] and same_zone(pm, s.map)
+        if (cur.n >= 100000 or s.n > cur.n) and not p.done[s.n] and not WC.StepIsNote(s) and same_zone(pm, s.map)
             and not WC.StepLocked(s) and not WC.StepUnready(s) then
             local v = lead(s)
             if v then return v end
@@ -677,7 +712,7 @@ local function lead_step(p, cur)
     for _, st in ipairs(p.live or {}) do extras[#extras + 1] = st end
     for _, st in ipairs(WC.LiveTurnInSteps and WC.LiveTurnInSteps() or {}) do extras[#extras + 1] = st end
     for _, s in ipairs(extras) do
-        if s ~= cur and not (cur.questID and s.questID == cur.questID) and WC.HasPlace(s) and same_zone(pm, s.map)
+        if s ~= cur and not (cur.questID and s.questID == cur.questID) and WC.HasPlace(s) and not WC.StepIsNote(s) and same_zone(pm, s.map)
             and not (tonumber(s.n) and p.done[s.n]) then
             return lead(s)
         end
@@ -1054,7 +1089,7 @@ local function live_step(p, g, state)
     end
     return { n = n or (100000 + g.questID), synthetic = n == nil or nil, kind = kind, questID = g.questID, questIDs = {}, quest = g.quest, label = spot.doLine,
         approx = approx or false, map = spot.map, x = spot.x, y = spot.y, unlockedBy = {}, unlocks = {}, live = true,
-        place = spot.place, doneCount = done, totalCount = total,
+        place = spot.place, doneCount = done, totalCount = total, objType = type(spot.objType) == "string" and spot.objType:lower() or nil,
         unplaced = not WC.HasPlace(spot) or nil }
 end
 
@@ -1083,6 +1118,7 @@ local function live_refresh()
             if step_has_quest(cur, st.questID) then now = st break end
         end
     end
+    if now and WC.StepIsNote(now) then now = nil end -- a note is never NOW
     local sig = {}
     for _, st in ipairs(live) do
         sig[#sig + 1] = st.questID .. ":" .. st.kind .. ":" .. st.label .. ":" .. tostring(st.n) .. ":" .. tostring(st.map) .. "," .. tostring(st.x) .. "," .. tostring(st.y)

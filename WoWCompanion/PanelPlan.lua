@@ -559,7 +559,7 @@ function WC.PanelSections(mapID, px, py)
     local nums = groups.nums
     -- Steps with no spot on the map are numbered too, after every placed stop, in plan order.
     local function unplaced_here(st)
-        return st.unplaced and st.kind ~= "travel" and not p.done[st.n] and (st.map == hereMap or st.map == 0) and not WC.StepDismissed(st)
+        return st.unplaced and not WC.StepIsNote(st) and st.kind ~= "travel" and not p.done[st.n] and (st.map == hereMap or st.map == 0) and not WC.StepDismissed(st)
     end
     local unplacedNum = {}
     local nextNum = nums and nums.count or 0
@@ -664,6 +664,43 @@ function WC.PanelSections(mapID, px, py)
         S.here.yards = math.max(0, S.here.yards - (stop.yards or 0))
         S.now = { label = stop.label, plabel = stop.plabel, text = stop.text, where = where, step = stop.step,
             steps = stop.group and stop.group.steps or { stop.step } }
+    end
+
+    -- NOTES: objectives with no place (a reputation goal, "somewhere in ...") are lines under their quest's row, never
+    -- a stop. A quest with no placed row at all goes to LATER with its note.
+    S.notes = {}
+    local noteOrder = {}
+    local function add_note(st)
+        local id = st.questID or 0
+        if id > 0 and WC.StepIsNote(st) and not (tonumber(st.n) and p.done[st.n]) and not WC.StepDismissed(st)
+            and (st.map == hereMap or st.map == 0 or st.map == nil) then
+            if not S.notes[id] then S.notes[id] = {} noteOrder[#noteOrder + 1] = id end
+            local text = WC.NoteText(st)
+            for _, t in ipairs(S.notes[id]) do if t == text then return end end
+            S.notes[id][#S.notes[id] + 1] = text
+        end
+    end
+    for _, st in ipairs(p.steps) do add_note(st) end
+    for _, st in ipairs(p.live or {}) do add_note(st) end
+    local placed = {}
+    local function mark_placed(steps)
+        for _, st in ipairs(steps or {}) do
+            if not WC.StepIsNote(st) then for _, id in ipairs(ids_of(st)) do placed[id] = true end end
+        end
+    end
+    if S.now then mark_placed(S.now.steps or { S.now.step }) end
+    for _, stop in ipairs(S.here.stops) do mark_placed(stop.group and stop.group.steps or { stop.step }) end
+    for _, id in ipairs(noteOrder) do
+        if not placed[id] and not seen[id] and not WC.QuestHidden(id) and WC.PlanQuestState(id) ~= "turnedin" then
+            seen[id] = true
+            local name = WC.QuestTitle(id)
+            if not name then
+                for _, st in ipairs(p.steps) do if st.questID == id and st.quest ~= "" then name = st.quest break end end
+            end
+            name = name or L.QUEST_UNKNOWN:format(id)
+            S.later[#S.later + 1] = { id = id, name = name, text = string.format(L.LATER_LINE, name, table.concat(S.notes[id], "; ")) }
+            S.notes[id] = nil
+        end
     end
 
     -- FIND: quests that are a hunt, each with the plan's hint. Never unplanned; each quest has this one home.
@@ -870,6 +907,21 @@ local function chore_rows(out, steps, indent)
     end
 end
 
+-- The note lines of the quests a row serves, dim, under that row.
+local function note_rows(out, S, steps, indent)
+    local done = {}
+    for _, st in ipairs(steps or {}) do
+        for _, id in ipairs(ids_of(st)) do
+            if (id or 0) > 0 and not done[id] then
+                done[id] = true
+                for _, t in ipairs(S.notes and S.notes[id] or {}) do
+                    out[#out + 1] = { kind = "status", indent = indent, text = t, color = WC.COLORS.dim, note = true }
+                end
+            end
+        end
+    end
+end
+
 local function header(id, text, click)
     local color = WC.Setting("sectionColor")
     local tip = (id == "panel_now" or id == "panel_here" or id == "panel_trips") and L.PANEL_SECTIONS_TIP or nil
@@ -944,7 +996,7 @@ function WC.PanelSectionRows(S, mapID, px, py)
     if S.now then
         local id = S.now.step and (S.now.step.questID or 0) > 0 and S.now.step.questID or nil
         add_quest(rows, { kind = "line", text = now_text(S), color = WC.COLORS.gold }, id, S.now.step and S.now.step.quest, S.now.step, S.nums)
-        if S.now.step then chore_rows(rows, S.now.steps or { S.now.step }, 1) end
+        if S.now.step then chore_rows(rows, S.now.steps or { S.now.step }, 1) note_rows(rows, S, S.now.steps or { S.now.step }, 1) end
         if S.now.hint then rows[#rows + 1] = { kind = "line", indent = 1, text = S.now.hint, color = WC.COLORS.dim } end
     else
         rows[#rows + 1] = { kind = "line", text = L.PANEL_NOTHING_NOW }
@@ -978,6 +1030,7 @@ function WC.PanelSectionRows(S, mapID, px, py)
                 (stop.step.questID or 0) > 0 and stop.step.questID or nil, stop.step.quest, stop.step, S.nums)
         end
         chore_rows(rows, stop.group and stop.group.steps or { stop.step }, 2)
+        note_rows(rows, S, stop.group and stop.group.steps or { stop.step }, 2)
     end
     if h.exit and #h.stops + (S.now and 1 or 0) > 0 then
         rows[#rows + 1] = { kind = "line", indent = 1, text = string.format(L.PANEL_THEN, h.exit), color = WC.COLORS.dim }
