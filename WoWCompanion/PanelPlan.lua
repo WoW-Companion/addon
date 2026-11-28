@@ -153,16 +153,11 @@ function WC.QuestOutOfReach(id)
 end
 
 -- True when an objective or turn-in step's quest has left the log without being turned in (abandoned): the client
--- says "none" and the quest was in the log (seen there this session) or has no pick-up still ahead in the plan.
+-- says "none" and the quest was seen in the log this session (the plan's own in-log list is not read by the addon).
 function WC.StepQuestGone(step, id)
     if not (step.kind == "objective" or step.kind == "turnin") or not WC.LogKnown() then return false end
     if WC.PlanQuestState(id) ~= "none" then return false end
-    if WC.wasInLog[id] then return true end
-    local p = WC.plan
-    for _, s in ipairs(p and p.steps or {}) do
-        if s.kind == "pickup" and s.questID == id and not (p.done and p.done[s.n]) then return false end
-    end
-    return true
+    return WC.wasInLog[id] == true
 end
 
 -- True when a plan step is not wanted on the plan: its quest is hidden, or out of reach. Never errors (live path).
