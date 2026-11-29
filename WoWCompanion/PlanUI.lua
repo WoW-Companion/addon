@@ -820,7 +820,7 @@ function WC.DrawZoneChain(canvas, mapID, groups, used, w, h, scale, base, where,
     local foreign = pm ~= nil and pm ~= mapID
     local chain = {}
     if not foreign then return false, nil, chain end
-    local z = WC.plan.zones and WC.plan.zones[mapID]
+    local z = WC.plan and WC.plan.zones and WC.plan.zones[mapID]
     if not z then return true, nil, chain end
     local owner = {}
     for _, g in ipairs(groups) do
@@ -882,6 +882,7 @@ end
 -- The badges the map draws for mapID, in order: the plan's shown steps plus live steps and live turn-ins. The panel's
 -- HERE list is built from this same call, so the two always agree.
 function WC.MapBadgeGroups(mapID, px, py)
+    if not WC.plan then return {}, {} end
     local shown = WC.ShownSteps(WC.plan.steps, WC.plan.done, WC.db.settings.planShow)
     if #(WC.plan.live or {}) > 0 then
         local withLive = { unpack(shown) }

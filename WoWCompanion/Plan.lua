@@ -823,7 +823,7 @@ function WC.GhostSteps(steps, perChain)
         if seen[key] <= perChain then
             local from
             for _, t in ipairs(steps) do
-                if t.kind == "turnin" and not WC.plan.done[t.n] and t.questID == s.unlockedBy[1] then from = t break end
+                if t.kind == "turnin" and not (WC.plan and WC.plan.done[t.n]) and t.questID == s.unlockedBy[1] then from = t break end
             end
             out[#out + 1] = { step = s, from = from }
         end
