@@ -1,0 +1,1 @@
+- The NOW travel line reads as a sentence: "Travel to Zone: fly from A to B, then ...".
