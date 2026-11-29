@@ -744,6 +744,9 @@ local L = {
     WHATS_NEW_0_6_78_2 = "The player line goes to stop 1; arrows point forward along the shown numbers.",
     WHATS_NEW_0_6_78_3 = "Reputation and \"somewhere in\" objectives are notes under their quest: no badge, line or NOW.",
     WHATS_NEW_0_6_78_4 = "A quest with only such objectives moves to LATER with its note.",
+    WHATS_NEW_0_6_79_1 = "A quest accepted outside the plan is routed at once from its guide, with no save or reload.",
+    WHATS_NEW_0_6_79_2 = "Its steps go into HERE on this map, or into the trip for its zone, numbered like the rest.",
+    WHATS_NEW_0_6_79_3 = "Without a guide it still shows as Unplanned; turning the quest in removes its steps.",
 }
 
 WC.L = setmetatable(L, { __index = function(_, key) return key end })
