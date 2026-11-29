@@ -84,3 +84,25 @@ flightPoints = { seenAt = <unix s>, relative = true | nil,
 ```
 
 Unknown and "distant" (unreachable) nodes are skipped. Opening the map again replaces the list. `map`, `x`, `y` are on the continent map (the player's zone's `C_Map.GetMapInfo(id).parentMapID` chain up to `Enum.UIMapType.Continent`); `zoneMap/zoneX/zoneY` come from `C_Map.GetMapInfoAtPosition`, `GetWorldPosFromMapPos`, `GetMapPosFromWorldPos` and are absent when the client lacks them. `relative = true` means no continent was found (or a position fell outside 0-100), so positions are relative to the zone the map was queried with; the classic `TaxiNodePosition` is relative to the map the flight window shows, so classic records are marked this way unless a continent is found. Source: `C_TaxiMap.GetAllTaxiNodes(uiMapID)` where the client has it, else `NumTaxiNodes`, `TaxiNodeName`, `TaxiNodeGetType`, `TaxiNodePosition`.
+
+## Quest rewards (`WoWCompanionDB.questRewards`)
+
+Account-wide, so alts help. Written when a quest giver's detail, progress or complete frame is shown, and when a quest is
+accepted (read from the log by quest id; no log entry is selected). Needs "keep observed" on. Newest record per quest;
+at most 3000 quests, the oldest `seenAt` dropped first. A field the client cannot give is left out.
+
+```lua
+questRewards[<questID>] = {
+  choices = { { item = <item id>, count = <n> }, ... },   -- pick one; at most 12
+  fixed   = { { item = <item id>, count = <n> }, ... },   -- always given; at most 12
+  money = <copper>, xp = <n>,
+  rep = { { faction = <faction id>, amount = <n> }, ... },
+  seenAt = <unix s>,
+}
+```
+
+Client APIs (all read-only, listed in `tests/guard.lua` for `QuestRewards.lua`): GetQuestID, GetNumQuestChoices,
+GetNumQuestRewards, GetQuestItemInfo, GetQuestItemLink, GetRewardMoney, GetRewardXP for the shown frame;
+GetNumQuestLogChoices, GetNumQuestLogRewards, GetQuestLogChoiceInfo, GetQuestLogRewardInfo, GetQuestLogItemLink,
+GetQuestLogRewardMoney, GetQuestLogRewardXP for a logged quest by id; C_QuestLog.GetQuestLogMajorFactionReputationRewards
+for reputation where the client has it.

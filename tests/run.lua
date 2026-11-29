@@ -6221,6 +6221,71 @@ cases[#cases + 1] = { "seen: a quest giver gets an id and position", function()
     assert(e.npcId == 1234 and e.npc == "Quest Giver" and e.npcMap == 1411 and e.npcX == 50 and e.npcY == 25)
 end }
 
+cases[#cases + 1] = { "quest rewards: a detail frame with 3 choices and money is captured", function()
+    local WC = seen_client()
+    local items = { choice = { { 101, 1 }, { 102, 1 }, { 103, 2 } }, reward = { { 201, 5 } } }
+    GetQuestID = function() return 777 end
+    GetNumQuestChoices = function() return 3 end
+    GetNumQuestRewards = function() return 1 end
+    GetQuestItemInfo = function(kind, i) return "n", 1, items[kind][i][2] end
+    GetQuestItemLink = function(kind, i) return "|cff|Hitem:" .. items[kind][i][1] .. ":0|h[x]|h|r" end
+    GetRewardMoney = function() return 1234 end
+    GetRewardXP = function() return 900 end
+    C_QuestLog = { GetQuestLogMajorFactionReputationRewards = function() return { { factionID = 5, rewardAmount = 250 } } end }
+    Stub.fire(frames, "QUEST_DETAIL")
+    local r = WoWCompanionDB.questRewards[777]
+    assert(#r.choices == 3 and r.choices[3].item == 103 and r.choices[3].count == 2, "choices")
+    assert(#r.fixed == 1 and r.fixed[1].item == 201 and r.fixed[1].count == 5, "fixed")
+    assert(r.money == 1234 and r.xp == 900 and r.rep[1].faction == 5 and r.rep[1].amount == 250 and r.seenAt, "rest")
+    GetRewardMoney = function() return 99 end
+    Stub.fire(frames, "QUEST_COMPLETE")
+    assert(WoWCompanionDB.questRewards[777].money == 99, "newest kept")
+    GetQuestID, GetNumQuestChoices, GetNumQuestRewards, GetQuestItemInfo, GetQuestItemLink = nil, nil, nil, nil, nil
+    GetRewardMoney, GetRewardXP, C_QuestLog = nil, nil, nil
+end }
+
+cases[#cases + 1] = { "quest rewards: a log quest is captured by id without selecting it", function()
+    local WC = seen_client()
+    local selected = 0
+    SelectQuestLogEntry = function() selected = selected + 1 end
+    C_QuestLog = { SetSelectedQuest = function() selected = selected + 1 end }
+    GetNumQuestLogChoices = function(id) assert(id == 55); return 2 end
+    GetQuestLogChoiceInfo = function(i, id) assert(id == 55); return "n", 1, 1, 1, true, 300 + i end
+    GetNumQuestLogRewards = function() return 0 end
+    GetQuestLogRewardMoney = function(id) assert(id == 55); return 700 end
+    Stub.fire(frames, "QUEST_ACCEPTED", 1, 55)
+    local r = WoWCompanionDB.questRewards[55]
+    assert(#r.choices == 2 and r.choices[2].item == 302 and r.money == 700 and #r.fixed == 0, "log read")
+    assert(selected == 0, "no selection")
+    SelectQuestLogEntry, C_QuestLog = nil, nil
+    GetNumQuestLogChoices, GetQuestLogChoiceInfo, GetNumQuestLogRewards, GetQuestLogRewardMoney = nil, nil, nil, nil
+end }
+
+cases[#cases + 1] = { "quest rewards: a missing API leaves its field out", function()
+    local WC = seen_client()
+    GetQuestID = function() return 8 end
+    GetRewardMoney = function() return 5 end
+    Stub.fire(frames, "QUEST_PROGRESS")
+    local r = WoWCompanionDB.questRewards[8]
+    assert(r.money == 5 and r.choices == nil and r.fixed == nil and r.xp == nil and r.rep == nil)
+    GetQuestID, GetRewardMoney = nil, nil
+end }
+
+cases[#cases + 1] = { "quest rewards: the cap drops the oldest", function()
+    local WC = seen_client()
+    WC.QUEST_REWARDS_CAP = 3
+    local id
+    GetQuestID = function() return id end
+    for i = 1, 5 do
+        id = 10 + i; NOW = NOW + 1
+        Stub.fire(frames, "QUEST_DETAIL")
+    end
+    local q = WoWCompanionDB.questRewards
+    assert(q[10 + 1] == nil and q[10 + 2] == nil and q[13] and q[14] and q[15], "oldest dropped")
+    GetQuestID = nil
+    NOW = 1800000000
+end }
+
 cases[#cases + 1] = { "seen: every section is capped, dropping the oldest", function()
     local WC = seen_client()
     seen_trainer({ { name = "A", state = "available", cost = 1, id = 1 } })
