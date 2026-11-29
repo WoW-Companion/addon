@@ -788,7 +788,7 @@ function WC.PanelSections(mapID, px, py)
         S.here.next = firstTrip.zone
         local nowHere = S.now and S.now.step and S.now.step.unplaced and (S.now.step.map == hereMap or S.now.step.map == 0)
         if travelTrip and not nowHere then
-            S.now = { label = "", text = table.concat(travelTrip.travel, " > "), where = "", travel = true, step = S.now and S.now.step }
+            S.now = { label = "", text = WC.TravelSentence(travelTrip.travel), zone = travelTrip.zone, where = "", travel = true, step = S.now and S.now.step }
         end
     end
 
@@ -907,9 +907,25 @@ local function action_rows(S, mapID, px, py)
     return rows
 end
 
+-- Travel legs read as a sentence: "fly from A to B, then ride to C". A leg's first word is lower-cased after the
+-- first (an acronym stays); a stray " > " inside a leg becomes ", then " too.
+function WC.TravelSentence(legs)
+    local out = {}
+    for _, leg in ipairs(legs or {}) do
+        for piece in (tostring(leg) .. " > "):gmatch("(.-) > ") do
+            if #out > 0 then piece = piece:gsub("^(%u)(%l)", function(a, b) return a:lower() .. b end) end
+            out[#out + 1] = piece
+        end
+    end
+    return table.concat(out, ", then ")
+end
+
 local function now_text(S)
     local n = S.now
-    if n.travel then return string.format(L.PANEL_NOW_TRAVEL, n.text) end
+    if n.travel then
+        if n.zone and n.zone ~= "" then return string.format(L.PANEL_NOW_TRAVEL, n.zone, n.text) end
+        return string.format(L.PANEL_NOW_TRAVEL_ANY, n.text)
+    end
     local text = n.text
     local kind = n.step and errand_of(WC.plan, n.step)
     local errandName = kind and L["ERRAND_" .. kind]
@@ -1059,7 +1075,7 @@ function WC.PanelSectionRows(S, mapID, px, py)
         note_rows(rows, S, stop.group and stop.group.steps or { stop.step }, 2)
     end
     if h.exit and #h.stops + (S.now and 1 or 0) > 0 then
-        rows[#rows + 1] = { kind = "line", indent = 1, text = string.format(L.PANEL_THEN, h.exit), color = WC.COLORS.dim }
+        rows[#rows + 1] = { kind = "line", indent = 1, text = string.format(L.PANEL_THEN, WC.TravelSentence({ h.exit })), color = WC.COLORS.dim }
     end
     for _, r in ipairs(guarded(action_rows, {}, S, mapID, px, py)) do rows[#rows + 1] = r end
     if #(S.find or {}) > 0 then

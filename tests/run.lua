@@ -7844,7 +7844,8 @@ cases[#cases + 1] = { "panel plan: when every HERE step is done the zone-done li
     local lines = panel_lines(WC)
     local text = table.concat(lines, "\n")
     assert(text:find("done — next: Otherisle", 1, true), text)
-    assert(lines[2] == "Go: Take the boat > Walk north", lines[2])
+    assert(lines[2] == "Travel to Otherisle: take the boat, then walk north", lines[2])
+    assert(not text:find(" > ", 1, true), text)
 end }
 
 cases[#cases + 1] = { "panel plan: NOW follows HERE when the plan's NOW is on another map, with the map badge's number", function()
@@ -7867,11 +7868,19 @@ cases[#cases + 1] = { "panel plan: NOW says nothing left only when HERE and TRIP
     local WC = panel_client()
     for n = 1, 6 do WC.plan.done[n] = true end
     local S = WC.PanelSections(7001, 50, 50)
-    assert(S.now and S.now.travel and S.now.text == "Take the boat > Walk north", S.now and S.now.text)
+    assert(S.now and S.now.travel and S.now.text == "Take the boat, then walk north", S.now and S.now.text)
     WC.plan.trips = nil
     WC.plan.exit = nil
     S = WC.PanelSections(7001, 50, 50)
     assert(S.now == nil)
+end }
+
+cases[#cases + 1] = { "panel plan: travel legs join as a sentence; one leg has no trailing comma; no zone drops the name", function()
+    local WC = panel_client()
+    assert(WC.TravelSentence({ "Fly from A to B", "Ride to C" }) == "Fly from A to B, then ride to C")
+    assert(WC.TravelSentence({ "Fly from A to B" }) == "Fly from A to B")
+    assert(WC.TravelSentence({ "Take the boat > Walk north", "Use the NPC" }) == "Take the boat, then walk north, then use the NPC")
+    assert(WC.TravelSentence({ "Fly", "ZEP to X" }) == "Fly, then ZEP to X")
 end }
 
 cases[#cases + 1] = { "panel plan: an exit and a trip's travel into the zone the player is in are hidden", function()
