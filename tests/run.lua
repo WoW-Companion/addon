@@ -8700,6 +8700,22 @@ cases[#cases + 1] = { "seen: a trainer update refreshes the saved capture at onc
     assert(#t == 1 and t[1].offers[1].state == "used" and type(t[1].capturedAt) == "number")
 end }
 
+cases[#cases + 1] = { "plan: a refresh with observed accepts and no plan loaded does not error", function()
+    for _, file in ipairs({ "chain", false }) do
+        local WC = plan_client(file or nil)
+        live_digest({ { kind = "pickup", title = "Planned", quest = 30, text = "Planned" } })
+        C_QuestLog.GetTitleForQuestID = function(id) return id == 99 and "Stray Task" or nil end
+        C_QuestLog.GetQuestObjectives = function() return {} end
+        QUESTS[99] = "active"
+        WC.plan = nil -- the early refresh: the panel draws before PlanInit has set the plan
+        WC.db.observed = { events = { { ev = "accepted", questID = 99, offPlan = true, t = 100 } } }
+        local list = WC.UnplannedQuests()
+        assert(#list == 1 and list[1].id == 99, "the unplanned quest still lists")
+        assert(pcall(WC.Refresh), "a refresh with no plan must not error")
+        assert(select(2, WC.MapBadgeGroups(1)) ~= nil and #WC.MapBadgeGroups(1) == 0)
+    end
+end }
+
 local failed = 0
 for _, c in ipairs(cases) do
     local ok, err = pcall(c[2])

@@ -1,0 +1,1 @@
+- Fixed a Lua error on reload before the plan loaded.

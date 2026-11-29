@@ -100,7 +100,7 @@ function WC.QuestPlace(entry)
     if #steps > 0 then
         local step = steps[1]
         for _, s in ipairs(steps) do
-            if not (WC.plan.done and WC.plan.done[s.n]) then step = s break end
+            if not (WC.plan and WC.plan.done and WC.plan.done[s.n]) then step = s break end
         end
         return { map = step.map, x = step.x, y = step.y, step = step, role = step.kind, name = entry.npc }
     end

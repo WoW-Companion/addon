@@ -147,7 +147,7 @@ function WC.UnplannedQuests()
     local saved = WC.PlanSaveTime()
     local out = {}
     for _, id in ipairs(order) do
-        local guided = WC.plan.guidance and WC.plan.guidance[id] -- a guide routes it live: no "Unplanned" line
+        local guided = WC.plan and WC.plan.guidance and WC.plan.guidance[id] -- a guide routes it live: no "Unplanned" line
         if ids[id] and not in_plan(id) and not guided then
             local st = WC.PlanQuestState(id)
             if st == "active" or st == "ready" then
@@ -155,7 +155,7 @@ function WC.UnplannedQuests()
                 if title then
                     local new = not (saved and at[id] and at[id] <= saved)
                     out[#out + 1] = { id = id, title = title, new = new }
-                    if not new and (WC.plan.trips or WC.plan.parked) then
+                    if not new and WC.plan and (WC.plan.trips or WC.plan.parked) then
                         WC.planGaps = WC.planGaps or {}
                         WC.planGaps[id] = title -- a plan with trips places every logged quest: shown by /wowc plan debug
                     end
