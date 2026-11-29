@@ -7844,7 +7844,7 @@ cases[#cases + 1] = { "panel plan: when every HERE step is done the zone-done li
     local lines = panel_lines(WC)
     local text = table.concat(lines, "\n")
     assert(text:find("done — next: Otherisle", 1, true), text)
-    assert(lines[2] == "Travel to Otherisle: take the boat, then walk north", lines[2])
+    assert(lines[2] == "Travel to Otherisle: Take the boat, then walk north", lines[2])
     assert(not text:find(" > ", 1, true), text)
 end }
 
