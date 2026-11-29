@@ -750,6 +750,7 @@ local L = {
     WHATS_NEW_0_6_80_1 = "Quest rewards (choices, fixed items, money, XP, reputation) are now remembered when a quest shows.",
     WHATS_NEW_0_6_80_2 = "They are read from the quest frame, or from the log by quest id, never by selecting a log entry.",
     WHATS_NEW_0_6_80_3 = "Saved account-wide, newest per quest, up to 3000 quests; docs/capture-format.md has the layout.",
+    WHATS_NEW_0_6_81_1 = "Fixed a Lua error on reload before the plan loaded.",
 }
 
 WC.L = setmetatable(L, { __index = function(_, key) return key end })
