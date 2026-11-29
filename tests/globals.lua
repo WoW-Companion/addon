@@ -29,7 +29,7 @@ for name in ([[
     GetMoney GetXPExhaustion GetUnspentTalentPoints
     GetItemInfo GetItemStats GetItemInfoInstant GetItemIcon GetItemQualityColor GetInventoryItemID GetInventoryItemLink
     GetContainerNumSlots GetContainerItemInfo GetContainerItemID
-    GetNumQuestLogEntries GetQuestLogTitle GetQuestTagInfo GetNumQuestLeaderBoards GetQuestLogLeaderBoard GetQuestLogRewardXP GetQuestLink
+    GetNumQuestLogEntries GetQuestLogTitle GetQuestTagInfo GetNumQuestLeaderBoards GetQuestLogLeaderBoard GetQuestLogRewardXP GetQuestID GetNumQuestChoices GetNumQuestRewards GetQuestItemInfo GetQuestItemLink GetRewardMoney GetRewardXP GetNumQuestLogChoices GetNumQuestLogRewards GetQuestLogChoiceInfo GetQuestLogRewardInfo GetQuestLogItemLink GetQuestLogRewardMoney GetQuestLink
     GetQuestsCompleted QuestPOIGetIconInfo GetQuestGreenRange GetQuestDifficultyColor
     GetNumTalentTabs GetTalentTabInfo GetNumTalents GetTalentInfo
     UnitCharacterPoints GetSpellBookItemInfo

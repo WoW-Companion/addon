@@ -17,6 +17,7 @@ Plan.lua
 LiveOrder.lua
 Observed.lua
 Seen.lua
+QuestRewards.lua
 Capture.lua
 Stats.lua
 PlanUI.lua

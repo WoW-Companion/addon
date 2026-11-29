@@ -107,10 +107,21 @@ local function check_map(file, n, code, line)
     end
 end
 
+-- The client APIs the quest reward capture (QuestRewards.lua) may call. Each only READS the quest frame that is
+-- shown, or a logged quest by its id (no log entry is selected); none is protected, none acts, none sends.
+local quest_allowed = {}
+for name in ([[
+    GetQuestID GetNumQuestChoices GetNumQuestRewards GetQuestItemInfo GetQuestItemLink GetRewardMoney GetRewardXP
+    GetNumQuestLogChoices GetNumQuestLogRewards GetQuestLogChoiceInfo GetQuestLogRewardInfo GetQuestLogItemLink
+    GetQuestLogRewardMoney GetQuestLogRewardXP C_QuestLog.GetQuestLogMajorFactionReputationRewards
+    CreateFrame time unpack
+]]):gmatch("%S+") do quest_allowed[name] = true end
+
 local function check_capture(file, n, code, line)
     local allowed
     if file:find("Capture%.lua$") then allowed = capture_allowed
     elseif file:find("Seen%.lua$") then allowed = seen_allowed
+    elseif file:find("QuestRewards%.lua$") then allowed = quest_allowed
     else return end
     for name in code:gmatch("%f[%w_.:]([%u][%w_]*)%s*%(") do
         local before = code:match("([%.:]?)" .. name .. "%s*%(")
