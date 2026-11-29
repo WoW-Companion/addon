@@ -1,3 +1,0 @@
-- Quest rewards (choices, fixed items, money, XP, reputation) are now remembered when a quest shows.
-- They are read from the quest frame, or from the log by quest id, never by selecting a log entry.
-- Saved account-wide, newest per quest, up to 3000 quests; docs/capture-format.md has the layout.

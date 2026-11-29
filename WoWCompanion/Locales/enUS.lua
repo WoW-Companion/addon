@@ -747,6 +747,9 @@ local L = {
     WHATS_NEW_0_6_79_1 = "A quest accepted outside the plan is routed at once from its guide, with no save or reload.",
     WHATS_NEW_0_6_79_2 = "Its steps go into HERE on this map, or into the trip for its zone, numbered like the rest.",
     WHATS_NEW_0_6_79_3 = "Without a guide it still shows as Unplanned; turning the quest in removes its steps.",
+    WHATS_NEW_0_6_80_1 = "Quest rewards (choices, fixed items, money, XP, reputation) are now remembered when a quest shows.",
+    WHATS_NEW_0_6_80_2 = "They are read from the quest frame, or from the log by quest id, never by selecting a log entry.",
+    WHATS_NEW_0_6_80_3 = "Saved account-wide, newest per quest, up to 3000 quests; docs/capture-format.md has the layout.",
 }
 
 WC.L = setmetatable(L, { __index = function(_, key) return key end })
