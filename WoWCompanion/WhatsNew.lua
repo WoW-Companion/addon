@@ -6,6 +6,7 @@ local L = WC.L
 
 -- Per version, the keys (in L) of its main lines.
 WC.CHANGELOG = {
+    ["0.6.82"] = { "WHATS_NEW_0_6_82_1" },
     ["0.6.81"] = { "WHATS_NEW_0_6_81_1" },
     ["0.6.80"] = { "WHATS_NEW_0_6_80_1", "WHATS_NEW_0_6_80_2", "WHATS_NEW_0_6_80_3" },
     ["0.6.79"] = { "WHATS_NEW_0_6_79_1", "WHATS_NEW_0_6_79_2", "WHATS_NEW_0_6_79_3" },
