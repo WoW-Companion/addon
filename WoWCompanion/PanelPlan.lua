@@ -1061,7 +1061,7 @@ local AREA_LINE_FIT = 60 -- two concurrent hunts share a line while the text sta
 
 function WC.AreaNowText(A)
     local n = A.now
-    local text = string.format(L.AREA_NOW, n.area.name, n.area.id, A.total)
+    local text = string.format(L.AREA_NOW, n.area.id, n.area.name, n.area.id, A.total)
     if n.distance then text = text .. string.format(L.PLAN_DISTANCE, math.floor(n.distance + 0.5), n.dir) end
     return text
 end
@@ -1101,7 +1101,7 @@ local function area_rows(S)
         for k, u in ipairs(A.upcoming) do
             local key = "area" .. u.area.id
             local open = WC.view.areaOpen and WC.view.areaOpen[key] == true
-            local head = string.format(k == 1 and L.AREA_NEXT or L.AREA_THEN, u.area.name, u.area.travel and (u.area.travel .. " \194\183 ") or "", tasks_text(u.open))
+            local head = string.format(k == 1 and L.AREA_NEXT or L.AREA_THEN, u.area.id, u.area.name, u.area.travel and (u.area.travel .. " \194\183 ") or "", tasks_text(u.open))
             rows[#rows + 1] = { kind = "line", text = string.format(open and L.OPEN_SECTION or L.CLOSED_SECTION, head), color = WC.COLORS.dim,
                 click = function()
                     WC.view.areaOpen = WC.view.areaOpen or {}
