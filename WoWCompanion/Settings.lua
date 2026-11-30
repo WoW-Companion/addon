@@ -68,6 +68,7 @@ local D = {
     { key = "panelOpenOnTab", type = "bool", default = false, page = "map", box = "map", label = "PANEL_OPEN_ON_TAB", name = "PanelOpenOnTab" },
     { key = "mapRoundY", position = true, type = "number", default = 0, page = "map", box = "map", hidden = true }, -- the round map button's offset from its slot; 0 = the slot
     { key = "panelZone", type = "choice", default = "shown", choices = { "shown", "all" }, page = "map", box = "map", label = "PANEL_ZONE_LABEL", name = "PanelZone", choiceKey = "PANEL_ZONE_", widget = "dropdown" },
+    { key = "planView", type = "choice", default = "areas", choices = { "areas", "steps" }, page = "map", box = "map", label = "PLAN_VIEW_LABEL", name = "PlanView", choiceKey = "PLAN_VIEW_", widget = "dropdown" },
     { key = "panelShowDone", type = "bool", default = true, page = "map", box = "map", label = "PANEL_SHOW_DONE", name = "PanelShowDone" },
     { key = "showUpcoming", type = "bool", default = true, page = "map", box = "route", label = "SHOW_UPCOMING", name = "ShowUpcoming" },
     { key = "ghostsPerChain", type = "range", default = 1, min = 1, max = 3, step = 1, page = "map", box = "route", label = "GHOSTS_PER_CHAIN", name = "GhostsPerChain", show = "num0" },

@@ -8725,6 +8725,110 @@ cases[#cases + 1] = { "plan: a refresh with observed accepts and no plan loaded 
     end
 end }
 
+-- Area view (Plan.lua 1.8): synthetic four-area plan on map 7001, the player far from every area.
+local function areas_client(file)
+    local WC = plan_client(file or "areas")
+    local realMap = C_Map
+    C_Map = { GetBestMapForUnit = function() return 7001 end, GetMapWorldSize = function() return 1000, 1000 end,
+        GetPlayerMapPosition = function() return { GetXY = function() return 0.05, 0.9 end } end }
+    return WC, function() C_Map = realMap end
+end
+
+local function area_letters(canvas_frames)
+    local out = {}
+    for _, f in ipairs(canvas_frames) do
+        if f.num and f.shown and f.num.text and f.num.text:match("^%a$") then out[#out + 1] = f.num.text end
+    end
+    table.sort(out)
+    return table.concat(out)
+end
+
+cases[#cases + 1] = { "areas: four areas draw four badges, three area lines and player to A", function()
+    local WC, restore = areas_client()
+    assert(WC.AreaViewOn() and #WC.plan.areas == 4)
+    local m = WC.AreaMapModel(7001, WC.PlayerPos())
+    assert(#m.badges == 4 and #m.lines == 3 and m.playerLine and m.playerLine.to.id == "A")
+    assert(m.lines[1].from.id == "A" and m.lines[1].to.id == "B" and m.lines[3].to.id == "D")
+    assert(m.badges[1].count == 4 and m.badges[2].current == false)
+    assert(#m.shades == 4, "a shaded region under each of the four hunts")
+    local canvas = CreateFrame("Frame", nil, UIParent)
+    canvas:SetSize(1000, 500)
+    WorldMapFrame = { GetCanvas = function() return canvas end, GetMapID = function() return 7001 end }
+    WC.RefreshMapPins()
+    assert(area_letters(frames) == "ABCD", area_letters(frames))
+    WorldMapFrame = nil
+    restore()
+end }
+
+cases[#cases + 1] = { "areas: only the current area's tasks are numbered", function()
+    local WC, restore = areas_client()
+    local m = WC.AreaMapModel(7001, WC.PlayerPos())
+    assert(#m.tasks == 4)
+    for i, t in ipairs(m.tasks) do assert(t.n == i and t.x < 30 and t.y < 30, "task " .. i .. " belongs to area A") end
+    local canvas = CreateFrame("Frame", nil, UIParent)
+    canvas:SetSize(1000, 500)
+    WorldMapFrame = { GetCanvas = function() return canvas end, GetMapID = function() return 7001 end }
+    WC.RefreshMapPins()
+    local nums = {}
+    for _, f in ipairs(frames) do
+        if f.num and f.shown and f.num.text and f.num.text:match("^%d+$") then nums[#nums + 1] = f.num.text end
+    end
+    assert(#nums == 4, table.concat(nums, ","))
+    WorldMapFrame = nil
+    restore()
+end }
+
+cases[#cases + 1] = { "areas: finishing area A's tasks moves NOW to B, ticks follow the quest log", function()
+    local WC, restore = areas_client()
+    local S = WC.PanelSections(7001, 5, 90)
+    assert(S.areas.now.area.id == "A" and S.areas.now.index == 1 and #S.areas.upcoming == 3)
+    local text = WC.AreaNowText(S.areas)
+    assert(text:find("North Camp (area A of 4)", 1, true), text)
+    QUESTS[101] = "active"
+    S = WC.PanelSections(7001, 5, 90)
+    local rows = WC.PanelSectionRows(S, 7001, 5, 90)
+    local joined = {}
+    for _, r in ipairs(rows) do joined[#joined + 1] = r.text or r.title or "" end
+    local all = table.concat(joined, "\n")
+    assert(all:find("[x] 1. Pick up Tigers", 1, true) and all:find("[ ] 2+3. ", 1, true), all)
+    assert(all:find("NEXT \194\183 The Hills \194\183 2 min walk \194\183 1 task", 1, true), all)
+    assert(all:find("THEN \194\183 Troll Camp", 1, true), all)
+    QUESTS[101], QUESTS[102] = "turnedin", "turnedin"
+    S = WC.PanelSections(7001, 5, 90)
+    assert(S.areas.now.area.id == "B" and S.areas.now.index == 2 and #S.areas.upcoming == 2)
+    assert(WC.AreaNowText(S.areas):find("(area B of 4)", 1, true))
+    restore()
+end }
+
+cases[#cases + 1] = { "areas: standing in an area makes it current, the setting switches to steps", function()
+    local WC, restore = areas_client()
+    C_Map.GetPlayerMapPosition = function() return { GetXY = function() return 0.7, 0.3 end } end -- inside C
+    local S = WC.PanelSections(7001, 70, 30)
+    assert(S.areas.now.area.id == "C" and S.areas.now.distance < 1)
+    WC.db.settings.planView = "steps"
+    assert(not WC.AreaViewOn() and WC.AreaMapModel(7001, 7001, 70, 30) == nil)
+    S = WC.PanelSections(7001, 70, 30)
+    assert(S.areas == nil and S.now ~= nil)
+    local canvas = CreateFrame("Frame", nil, UIParent)
+    canvas:SetSize(1000, 500)
+    WorldMapFrame = { GetCanvas = function() return canvas end, GetMapID = function() return 7001 end }
+    WC.RefreshMapPins()
+    assert(area_letters(frames) == "", "the step view draws numbers, no letters")
+    WorldMapFrame = nil
+    WC.db.settings.planView = "areas"
+    assert(WC.AreaViewOn())
+    restore()
+end }
+
+cases[#cases + 1] = { "areas: a 1.7 plan without areas shows the step view", function()
+    local WC, restore = areas_client("noareas")
+    assert(WC.plan and WC.plan.areas == nil and not WC.AreaViewOn())
+    local S = WC.PanelSections(7001, 5, 90)
+    assert(S.areas == nil and S.now ~= nil)
+    assert(WC.Setting("planView") == "areas")
+    restore()
+end }
+
 local failed = 0
 for _, c in ipairs(cases) do
     local ok, err = pcall(c[2])

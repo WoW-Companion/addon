@@ -829,6 +829,11 @@ function WC.PanelSections(mapID, px, py)
         for _, id in ipairs(ids_of(st)) do reach_later(tonumber(id), st.level, st.quest) end
     end
     for _, q in ipairs(p.find or {}) do reach_later(q.questID, q.level, q.quest) end
+    if p.areas and WC.AreaViewOn() then -- the area view (Plan.lua 1.8): NOW, NEXT and THEN by area
+        local pm, ax, ay = mapID, px, py
+        if not pm and WC.PlayerPos then pm, ax, ay = WC.PlayerPos() end
+        S.areas = guarded(WC.AreaPanelModel, nil, pm, ax, ay)
+    end
     return S
 end
 
@@ -1031,9 +1036,75 @@ local function add_quest(out, row, id, title, step, nums)
 end
 
 -- The rows of the four sections, to sit above the other digest rows.
+-- The area view's rows: NOW with the area's checklist, then NEXT and THEN lines that open to their tasks.
+local function tasks_text(n) return n == 1 and L.AREA_TASKS_ONE or string.format(L.AREA_TASKS, n) end
+
+local AREA_LINE_FIT = 60 -- two concurrent hunts share a line while the text stays this short
+
+function WC.AreaNowText(A)
+    local n = A.now
+    local text = string.format(L.AREA_NOW, n.area.name, n.area.id, A.total)
+    if n.distance then text = text .. string.format(L.PLAN_DISTANCE, math.floor(n.distance + 0.5), n.dir) end
+    return text
+end
+
+-- One checklist row per task; neighbouring hunts that fit share a line. Ticks follow the live quest state.
+function WC.AreaTaskRows(tasks, indent)
+    local out, i = {}, 1
+    local function label(t)
+        local text = t.task.label ~= "" and t.task.label or (t.task.questIDs[1] and WC.QuestTitle(t.task.questIDs[1])) or ""
+        return text
+    end
+    local function hunt(t) return t and (t.task.kind == "hunt" or t.task.kind == "objective" or t.task.kind == "collect") end
+    while i <= #tasks do
+        local t = tasks[i]
+        if t.state ~= "skip" then
+            local nums, text, done = tostring(t.n), label(t), t.state == "done"
+            local nxt = tasks[i + 1]
+            if hunt(t) and hunt(nxt) and nxt.state ~= "skip" and #text + #label(nxt) + 3 <= AREA_LINE_FIT then
+                nums, text, done = nums .. "+" .. nxt.n, text .. " + " .. label(nxt), done and nxt.state == "done"
+                i = i + 1
+            end
+            local ready = t.task.kind == "turnin" and t.state == "open" and t.task.questIDs[1] and WC.PlanQuestState(t.task.questIDs[1]) == "ready"
+            out[#out + 1] = { kind = "line", indent = indent, text = string.format(done and L.AREA_TASK_DONE or L.AREA_TASK_OPEN, nums, text),
+                color = done and WC.COLORS.dim or (ready and WC.Setting("readyColor") or nil) }
+        end
+        i = i + 1
+    end
+    return out
+end
+
+local function area_rows(S)
+    local A = S.areas
+    local rows = {}
+    if A.now then
+        rows[#rows + 1] = header("panel_now", WC.AreaNowText(A))
+        for _, r in ipairs(WC.AreaTaskRows(A.now.tasks, 1)) do rows[#rows + 1] = r end
+        for k, u in ipairs(A.upcoming) do
+            local key = "area" .. u.area.id
+            local open = WC.view.areaOpen and WC.view.areaOpen[key] == true
+            local head = string.format(k == 1 and L.AREA_NEXT or L.AREA_THEN, u.area.name, u.area.travel and (u.area.travel .. " \194\183 ") or "", tasks_text(u.open))
+            rows[#rows + 1] = { kind = "line", text = string.format(open and L.OPEN_SECTION or L.CLOSED_SECTION, head), color = WC.COLORS.dim,
+                click = function()
+                    WC.view.areaOpen = WC.view.areaOpen or {}
+                    WC.view.areaOpen[key] = not open
+                    if WC.Refresh then WC.Refresh() end
+                end }
+            if open then
+                for _, r in ipairs(WC.AreaTaskRows(u.tasks, 1)) do rows[#rows + 1] = r end
+            end
+        end
+    else
+        rows[#rows + 1] = header("panel_now", L.PANEL_NOW)
+        rows[#rows + 1] = { kind = "line", text = L.PANEL_NOTHING_NOW }
+    end
+    return rows
+end
+
 function WC.PanelSectionRows(S, mapID, px, py)
     local rows = {}
     if not S then return rows end
+    if S.areas then rows = area_rows(S) else
     rows[#rows + 1] = header("panel_now", L.PANEL_NOW)
     if S.now then
         local id = S.now.step and (S.now.step.questID or 0) > 0 and S.now.step.questID or nil
@@ -1078,6 +1149,7 @@ function WC.PanelSectionRows(S, mapID, px, py)
         rows[#rows + 1] = { kind = "line", indent = 1, text = string.format(L.PANEL_THEN, WC.TravelSentence({ h.exit })), color = WC.COLORS.dim }
     end
     for _, r in ipairs(guarded(action_rows, {}, S, mapID, px, py)) do rows[#rows + 1] = r end
+    end -- the step view's NOW and HERE
     if #(S.find or {}) > 0 then
         rows[#rows + 1] = header("panel_find", string.format(L.PANEL_FIND, #S.find))
         for _, q in ipairs(S.find) do
@@ -1163,6 +1235,13 @@ end
 -- The collapsed panel's lines: NOW and the next two HERE stops, as plain text lines.
 function WC.PanelPeekLines(S)
     local out = {}
+    if S and S.areas and S.areas.now then
+        out[1] = WC.AreaNowText(S.areas)
+        for _, r in ipairs(WC.AreaTaskRows(S.areas.now.tasks, 1)) do
+            if #out < 3 then out[#out + 1] = r.text end
+        end
+        return out
+    end
     if not (S and S.now) then return out end
     out[1] = now_text(S)
     for i = 1, math.min(2, #S.here.stops) do out[#out + 1] = stop_text(S.here.stops[i]) end

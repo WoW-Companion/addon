@@ -903,6 +903,106 @@ function WC.MapBadgeGroups(mapID, px, py)
     return groups, shown
 end
 
+-- The area view (Plan.lua 1.8): one lettered badge per area on a soft ring of its radius, light shading under each hunt,
+-- the current area's open tasks numbered 1..n inside it, and the route lines between areas (plus the player to the
+-- current area). Fills `where`, `spot` and `rad` for each area and for the player's line, so the lines join them.
+local areaLayer, areaTex, areaAnchor = nil, {}, nil
+local HUNT_SHADE, RING_SHADE = { 0.95, 0.4, 0.15 }, { 1, 0.82, 0 }
+function WC.DrawAreaPins(m, canvas, w, h, scale, base, setting, where, spot, rad)
+    if not areaLayer then
+        areaLayer = CreateFrame("Frame", nil, canvas)
+        areaLayer:SetAllPoints(canvas)
+    end
+    if areaLayer.SetFrameLevel then areaLayer:SetFrameLevel(layer_level(base, LINE_LEVEL - 1)) end
+    areaLayer:Show()
+    for _, t in ipairs(areaTex) do t:Hide() end
+    local yardsW = WC.MapYards(m.mapID)
+    local nt = 0
+    local function disc(x, y, yards, c, alpha)
+        nt = nt + 1
+        local t = areaTex[nt]
+        if not t then
+            t = areaLayer:CreateTexture(nil, "BACKGROUND")
+            t:SetTexture(DISC)
+            areaTex[nt] = t
+        end
+        local d = math.max(8, 2 * yards / yardsW * w)
+        t:ClearAllPoints()
+        t:SetSize(d, d)
+        t:SetPoint("CENTER", areaLayer, "TOPLEFT", x / 100 * w, -y / 100 * h)
+        t:SetVertexColor(c[1], c[2], c[3], alpha)
+        t:Show()
+    end
+    local ringA = WC.Setting("opacRing")
+    for _, s in ipairs(m.shades) do disc(s.x, s.y, s.radius, HUNT_SHADE, 0.28 * ringA) end
+    for _, b in ipairs(m.badges) do disc(b.x, b.y, b.radius, RING_SHADE, 0.16 * ringA) end
+    local idx = 0
+    local function badge(key, x, y, size, text, isNext, sub)
+        idx = idx + 1
+        local p = pinFor(idx, canvas)
+        p.planGroup = nil
+        local ox, oy = WC.PinOffset(x, y, w, h, scale)
+        local a = p.anchor
+        a:SetScale(scale)
+        a:ClearAllPoints()
+        a:SetPoint("CENTER", canvas, "TOPLEFT", ox, oy)
+        p:SetScale(scale)
+        p:ClearAllPoints()
+        p:SetSize(size, size)
+        if p.SetFrameLevel then p:SetFrameLevel(layer_level(base, PIN_LEVEL + (isNext and NEXT_LEVEL or 0))) end
+        p:SetPoint("CENTER", a, "CENTER", 0, 0)
+        WC.SetBadgeInset(p, 3)
+        if p.num.SetFontObject then p.num:SetFontObject("GameFontNormal") end
+        p.isTag = false
+        p.fill:Show()
+        p.ring:Show()
+        if p.icon then p.icon:Hide() end
+        if p.lock then p.lock:Hide() end
+        if p.SetAlpha then p:SetAlpha(1) end
+        local rc = WC.Setting(isNext and "nextRingColor" or "ringColor")
+        p.ring:SetVertexColor(rc[1], rc[2], rc[3], 1)
+        local nc = WC.Setting("numberColor")
+        p.num:SetTextColor(nc[1], nc[2], nc[3])
+        p.num:SetText(text)
+        p.mark:SetText("")
+        p.notchBg:Hide()
+        p.glow:SetShown(isNext)
+        if p.pulse then p.pulse:Stop() end
+        if not p.sub then
+            p.sub = p:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            p.sub:SetPoint("TOP", p, "BOTTOM", 0, -2)
+        end
+        p.sub:SetText(sub or "")
+        p.sub:SetShown(sub ~= nil)
+        if p.sub.SetAlpha then p.sub:SetAlpha(WC.Setting("opacLabel")) end
+        a:Show()
+        p:Show()
+        WC.ApplyBadgeFill(p)
+        WC.ApplyPinOpacity(p, false)
+        where[key], spot[key], rad[key] = a, { x / 100 * w, -y / 100 * h }, size * scale / 2
+    end
+    for _, b in ipairs(m.badges) do
+        local size = WC.PinSize(setting, b.current)
+        badge(b.area, b.x, b.y, size, b.letter, b.current, b.count == 1 and L.AREA_TASKS_ONE or string.format(L.AREA_TASKS, b.count))
+    end
+    local small = WC.TagDiameter(WC.PinSize(setting, false))
+    for _, t in ipairs(m.tasks) do badge(t, t.x, t.y, small, tostring(t.n), false, nil) end
+    local pl = m.playerLine
+    if pl then
+        if not areaAnchor then areaAnchor = CreateFrame("Frame", nil, canvas) areaAnchor:SetSize(1, 1) end
+        areaAnchor:ClearAllPoints()
+        areaAnchor:SetPoint("CENTER", canvas, "TOPLEFT", pl.x / 100 * w, -pl.y / 100 * h)
+        areaAnchor:Show()
+        where[pl], spot[pl], rad[pl] = areaAnchor, { pl.x / 100 * w, -pl.y / 100 * h }, 0
+    elseif areaAnchor then
+        areaAnchor:Hide()
+    end
+end
+
+function WC.HideAreaLayer()
+    if areaLayer then areaLayer:Hide() end
+end
+
 function WC.RefreshMapPins()
     nextLine = nil
     nearPins = {}
@@ -925,6 +1025,13 @@ function WC.RefreshMapPins()
     local radius = WC.MarkerRadius(WorldMapFrame.GetCanvasScale and WorldMapFrame:GetCanvasScale())
     local base = (canvas.GetFrameLevel and canvas:GetFrameLevel() or 0)
     local where, spot, rad = {}, {}, {} -- step.n -> the pin's anchor, its canvas spot and badge radius
+    local am = WC.AreaViewOn() and WC.AreaMapModel(mapID, WC.PlayerPos())
+    if am then
+        groups = {}
+        WC.DrawAreaPins(am, canvas, w, h, scale, base, setting, where, spot, rad)
+    elseif WC.HideAreaLayer then
+        WC.HideAreaLayer()
+    end
     for i, g in ipairs(groups) do
         local p = pinFor(i, canvas)
         p.planGroup = g
@@ -997,8 +1104,11 @@ function WC.RefreshMapPins()
         local pm, px, py = WC.PlayerPos()
         WC.UpdateNearPlayer(pm, px, py)
     end
-    local ghosts = WC.DrawGhosts(canvas, mapID, #groups, w, h, scale, where, spot)
-    local foreign, arrival, chainGroups = WC.DrawZoneChain(canvas, mapID, groups, #groups + #ghosts, w, h, scale, base, where, spot, rad)
+    local ghosts, foreign, arrival, chainGroups = {}, nil, nil, nil
+    if not am then
+        ghosts = WC.DrawGhosts(canvas, mapID, #groups, w, h, scale, where, spot)
+        foreign, arrival, chainGroups = WC.DrawZoneChain(canvas, mapID, groups, #groups + #ghosts, w, h, scale, base, where, spot, rad)
+    end
     for _, p in ipairs(pins) do if p:IsShown() then WC.ApplyPinOpacity(p, false) end end
     if not WC.db.settings.planLines or not canvas.CreateLine then return end
     if not lineLayer then
@@ -1058,7 +1168,11 @@ function WC.RefreshMapPins()
             end
         end
     end
-    if foreign then
+    if am then
+        -- the area view: the player to the current area, then area to area in route order (never between tasks)
+        if am.playerLine then leg(am.playerLine, am.playerLine.to) end
+        for _, ln in ipairs(am.lines) do leg(ln.from, ln.to) end
+    elseif foreign then
         -- Another zone: one chain from the arrival marker through the zone's own stop order, never from the player.
         local seq = arrival and { arrival } or {}
         for _, k in ipairs(chainGroups) do seq[#seq + 1] = k end
@@ -1080,7 +1194,7 @@ function WC.RefreshMapPins()
             if where[a] ~= where[b] then leg(a, b) end
         end
     end
-    if not foreign then n, na = drawNextLine(canvas, mapID, w, h, scale, where, spot, rad, n, na, lineW, lineA, outline, groups) end
+    if not foreign and not am then n, na = drawNextLine(canvas, mapID, w, h, scale, where, spot, rad, n, na, lineW, lineA, outline, groups) end
     WC.DrawGhostLines(ghosts, canvas, lineLayer, n, lineW, outline, spot, where)
 end
 
