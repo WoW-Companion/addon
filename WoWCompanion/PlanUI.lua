@@ -907,23 +907,29 @@ end
 -- HERE list is built from this same call, so the two always agree.
 function WC.MapBadgeGroups(mapID, px, py)
     if not WC.plan then return {}, {} end
-    local shown = WC.ShownSteps(WC.plan.steps, WC.plan.done, WC.db.settings.planShow)
-    if #(WC.plan.live or {}) > 0 then
-        local withLive = { unpack(shown) }
-        for _, st in ipairs(WC.plan.live) do if not WC.StepDismissed(st) then withLive[#withLive + 1] = st end end
-        shown = withLive
+    local shown = { unpack(WC.ShownSteps(WC.plan.steps, WC.plan.done, WC.db.settings.planShow)) }
+    -- A map where the plan has no run step left but `later` has stops (arrived without a reload): those stops, in order.
+    -- Quest-log live steps then only fill the quests those stops lack.
+    local later = WC.LaterSteps and WC.LaterSteps(mapID) or {}
+    local covered = {}
+    for _, st in ipairs(later) do covered[st.questID] = true; shown[#shown + 1] = st end
+    for _, st in ipairs(WC.plan.live or {}) do
+        if not WC.StepDismissed(st) and not covered[st.questID] then shown[#shown + 1] = st end
     end
-    local extras = WC.LiveTurnInSteps and WC.LiveTurnInSteps() or {}
-    if #extras > 0 then
-        shown = { unpack(shown) }
-        for _, st in ipairs(extras) do if not WC.StepDismissed(st) then shown[#shown + 1] = st end end
+    for _, st in ipairs(WC.LiveTurnInSteps and WC.LiveTurnInSteps() or {}) do
+        if not WC.StepDismissed(st) and not covered[st.questID] then shown[#shown + 1] = st end
     end
     local groups = WC.PinGroups(shown, mapID, WC.plan.done, WC.PlanNext(true))
+    if WC.JoinKills then groups = WC.JoinKills(groups) end -- kills of one creature for several quests: one badge
     if not px and WC.PlayerPos then
         local pm, x, y = WC.PlayerPos()
         if pm == mapID then px, py = x, y end
     end
-    if WC.LiveGroups then groups = WC.LiveGroups(groups, mapID, px, py) end -- the player's own map: live order
+    if #later > 0 then
+        groups.nums = WC.LiveNumber(groups) -- the plan's own order, numbered 1..n
+    elseif WC.LiveGroups then
+        groups = WC.LiveGroups(groups, mapID, px, py) -- the player's own map: live order
+    end
     return groups, shown
 end
 
@@ -1050,6 +1056,7 @@ function WC.RefreshMapPins()
     local base = (canvas.GetFrameLevel and canvas:GetFrameLevel() or 0)
     local where, spot, rad = {}, {}, {} -- step.n -> the pin's anchor, its canvas spot and badge radius
     local am = WC.AreaViewOn() and WC.AreaMapModel(mapID, WC.PlayerPos())
+    if am and #am.badges == 0 and #groups > 0 then am = nil end -- no area on this map: its steps (later stops) draw as badges
     if am then
         groups = {}
         WC.DrawAreaPins(am, canvas, w, h, scale, base, setting, where, spot, rad)

@@ -8896,6 +8896,97 @@ cases[#cases + 1] = { "areas: a 1.7 plan without areas shows the step view", fun
     restore()
 end }
 
+
+-- Map side panel and main panel share one model (arrival without a reload, shared hunts)
+local function arrival_client(playerMap, plan)
+    local WC = plan_client(nil)
+    WC.plan = plan
+    plan.done = plan.done or {}
+    plan.live = plan.live or {}
+    plan.generated = 1
+    C_Map = { GetBestMapForUnit = function() return playerMap end,
+        GetMapInfo = function(id) return { name = ({ [100] = "Stranglethorn Vale", [200] = "Hillsbrad Foothills" })[id] or "Elsewhere", parentMapID = 0 } end,
+        GetPlayerMapPosition = function() return { GetXY = function() return 0.5, 0.5 end } end }
+    return WC
+end
+local function live_step(id, kind, label, x)
+    return { n = 100000 + id, synthetic = true, kind = kind, questID = id, questIDs = {}, quest = "Quest " .. id, label = label, approx = false,
+        map = 100, x = x, y = 50, unlockedBy = {}, unlocks = {}, live = true }
+end
+local function side_rows(WC, mapID)
+    local model = WC.PanelModel({ steps = WC.PanelSteps(mapID, false), done = WC.plan.done, nextStep = WC.PlanNext(), mapID = mapID })
+    return model.rows
+end
+
+cases[#cases + 1] = { "side panel: empty steps with live steps lists the rows the main panel lists, and is never 'Plan complete'", function()
+    local WC = arrival_client(100, { steps = {}, live = { live_step(1, "objective", "Kill Raptors", 30), live_step(2, "turnin", "Turn in Quest 2", 70) } })
+    QUESTS[1], QUESTS[2] = "active", "ready"
+    local rows = side_rows(WC, 100)
+    local S = WC.PanelSections(100, 50, 50)
+    assert(#rows == 2, #rows)
+    assert(#S.here.stops + 1 == #rows, "main panel: NOW plus HERE")
+    assert(not WC.PanelHeader().step:find("Plan complete", 1, true), WC.PanelHeader().step)
+end }
+
+cases[#cases + 1] = { "side panel: later stops on the player's map in order, turn-ins included; the exit stays on the plan's zone", function()
+    local WC = arrival_client(100, { steps = { { n = 1, kind = "objective", questID = 9, quest = "Old", label = "Old", map = 200, x = 10, y = 10 } },
+        exit = { label = "Walk or ride to Arathi Highlands" },
+        later = { { questID = 5, kind = "objective", map = 100, x = 20, y = 20 }, { questID = 6, kind = "turnin", map = 100, x = 60, y = 60, npc = "Nesingwary" },
+            { questID = 7, kind = "turnin", map = 100, x = 80, y = 80, npc = "Booty" } } })
+    WC.plan.done[1] = true
+    QUESTS[5], QUESTS[6] = "active", "ready"
+    local g = WC.MapBadgeGroups(100)
+    assert(#g == 3, #g)
+    assert(g[1].steps[1].questID == 5 and g[2].steps[1].questID == 6 and g[3].steps[1].questID == 7 and g[3].steps[1].kind == "turnin")
+    local S = WC.PanelSections(100, 50, 50)
+    assert(S.here.exit == nil, "the Hillsbrad exit is not shown in Stranglethorn")
+    assert(not WC.PanelHeader().step:find("Plan complete", 1, true))
+    local WC2 = arrival_client(200, { steps = { { n = 1, kind = "objective", questID = 9, quest = "Old", label = "Old", map = 200, x = 10, y = 10 } },
+        exit = { label = "Walk or ride to Arathi Highlands" } })
+    assert(WC2.PanelSections(200, 50, 50).here.exit == "Walk or ride to Arathi Highlands")
+end }
+
+local function shared_plan()
+    return { steps = { { n = 1, kind = "objective", questID = 2, quest = "Defense of Grom'gol", label = "Kill Lashtail Raptor", map = 100, x = 50, y = 50,
+        shared = { { questID = 1, quest = "Raptor Mastery", need = 10 }, { questID = 2, quest = "Defense of Grom'gol", need = 15 },
+            { questID = 3, quest = "Bloody Bone Necklaces", parked = true, level = 37 } } } } }
+end
+local function raptor_log(have)
+    local need = { [1] = 10, [2] = 15 }
+    C_QuestLog.GetQuestObjectives = function(id) return { { text = "Lashtail Raptor slain: " .. have[id] .. "/" .. need[id], numFulfilled = have[id], numRequired = need[id] } } end
+end
+
+cases[#cases + 1] = { "shared hunt: one badge, one row, a sub-line per quest ticking on its own, the ride-along dimmed", function()
+    local WC = arrival_client(100, shared_plan())
+    QUESTS[1], QUESTS[2] = "active", "active"
+    local have = { [1] = 0, [2] = 0 }
+    raptor_log(have)
+    assert(#WC.MapBadgeGroups(100) == 1)
+    local rows = side_rows(WC, 100)
+    assert(#rows == 1)
+    assert(rows[1].title == "Kill Lashtail Raptor (0/15) \194\183 counts for 3 quests", rows[1].title)
+    assert(rows[1].subs[1].text == "Raptor Mastery 0/10 \194\183 Defense of Grom'gol 0/15", rows[1].subs[1].text)
+    assert(rows[1].subs[2].dim and rows[1].subs[2].text == "Bloody Bone Necklaces (parked: level 37), progress counts now", rows[1].subs[2].text)
+    have[1] = 4
+    raptor_log(have)
+    rows = side_rows(WC, 100)
+    assert(rows[1].subs[1].text == "Raptor Mastery 4/10 \194\183 Defense of Grom'gol 0/15", rows[1].subs[1].text)
+    local S = WC.PanelSections(100, 50, 50)
+    assert(S.now.step.shared and #S.here.stops == 0)
+end }
+
+cases[#cases + 1] = { "shared hunt: two older kill steps on one creature join into one row with both counts", function()
+    local WC = arrival_client(100, { steps = {
+        { n = 1, kind = "objective", questID = 1, quest = "Raptor Mastery", label = "Kill Lashtail Raptor", map = 100, x = 50, y = 50 },
+        { n = 2, kind = "objective", questID = 2, quest = "Defense of Grom'gol", label = "Kill Lashtail Raptor", map = 100, x = 50, y = 50 } } })
+    QUESTS[1], QUESTS[2] = "active", "active"
+    raptor_log({ [1] = 3, [2] = 5 })
+    assert(#WC.MapBadgeGroups(100) == 1 and #WC.MapBadgeGroups(100)[1].steps == 1)
+    local rows = side_rows(WC, 100)
+    assert(#rows == 1, #rows)
+    assert(rows[1].subs[1].text == "Raptor Mastery 3/10 \194\183 Defense of Grom'gol 5/15", rows[1].subs[1].text)
+end }
+
 local failed = 0
 for _, c in ipairs(cases) do
     local ok, err = pcall(c[2])

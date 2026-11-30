@@ -391,6 +391,21 @@ function WC.IsSyntheticStep(s)
     return type(s) == "table" and (s.synthetic == true or s.live == true and n == nil or (n ~= nil and n >= 100000)) or false
 end
 
+-- Plan.lua 1.9 `shared` on a step: the quests every kill of this step counts for, { questID, quest, parked, level, why, need }.
+-- A ride-along has parked = true. nil when the step has none (or only one entry: nothing is shared).
+function WC.ParseShared(list)
+    if type(list) ~= "table" then return nil end
+    local out = {}
+    for _, q in ipairs(list) do
+        local id = type(q) == "table" and tonumber(q.questID)
+        if id and id > 0 then
+            out[#out + 1] = { questID = id, quest = type(q.quest) == "string" and plain(q.quest) or "", parked = q.parked == true,
+                level = tonumber(q.level), why = type(q.why) == "string" and q.why ~= "" and plain(q.why) or nil, need = tonumber(q.need) }
+        end
+    end
+    return #out > 1 and out or nil
+end
+
 -- The valid steps for player in a Plan.lua table, in order; unknown fields are ignored.
 -- Returns nil, reason when there is nothing to show ("missing", "schema" or "character").
 function WC.ParsePlan(plan, player)
@@ -436,6 +451,7 @@ function WC.ParsePlan(plan, player)
                 place = type(s.place) == "string" and s.place ~= "" and plain(s.place) or nil, -- 1.3: where the work is done
                 after = type(s.after) == "table" and #id_list(s.after) > 0 and id_list(s.after) or nil, -- route steps to finish first
                 area = type(s.area) == "string" and s.area ~= "" and plain(s.area) or nil, -- 1.8: the letter of the area the step belongs to
+                shared = WC.ParseShared(s.shared), -- 1.9: every quest this step's kills count for
             }
         end
     end
@@ -1223,7 +1239,7 @@ end
 -- The tracker's text: step count and label, then distance and direction from the player.
 function WC.PlanText(step, mapID, px, py)
     local done, total = WC.PlanCounts()
-    if not step then return string.format(L.PLAN_DONE, total) end
+    if not step then return WC.PlanDoneText(total) end
     local text = string.format(L.PLAN_STEP, WC.StepNumber(step), total, WC.PlanLiveText(step, step.label))
     if mapID == step.map and px then
         local d, dir = WC.PlanDistance(px, py, step.x, step.y, WC.MapYards(mapID))
@@ -1236,7 +1252,7 @@ end
 function WC.NextStepLine(step, mapID, px, py)
     local done, total = WC.PlanCounts()
     if total == 0 then return "" end
-    if not step then return string.format(L.PLAN_DONE, total) end
+    if not step then return WC.PlanDoneText(total) end
     local label = WC.PlanLiveText(step, step.label)
     local text = string.format(L.NEXT_STEP_LINE, WC.StepNumber(step), total, label)
     if step.hereFirst then
@@ -1664,6 +1680,143 @@ function WC.LiveTurnInSteps()
         end
     end
     return out
+end
+
+-- ---------------------------------------------------------------- shared hunts, later stops, open work
+
+-- The live count of one quest's objective as { have, need }: the first counted objective in the log, else the plan's need.
+local function quest_count(entry)
+    local objs = WC.PlanQuestState(entry.questID) == "active" and WC.QuestObjectives(entry.questID) or nil
+    for _, o in ipairs(objs or {}) do
+        if o.have and o.need and o.need > 0 then return o.have, o.need end
+    end
+    if entry.need then return 0, entry.need end
+end
+
+-- One hunt serving several quests (a step's `shared`, or kill steps joined by WC.JoinKills): { title, subs }. The title is the
+-- step's own text with "counts for N quests"; subs lists each quest with its live count, a ride-along (parked) on a line
+-- of its own, dimmed.
+function WC.SharedLines(step)
+    local list = step and step.shared
+    if not list or #list < 2 then return nil end
+    local text = WC.PlanLiveText(step, step.label ~= "" and step.label or (step.quest or ""))
+    local out = { title = string.format("%s \194\183 %s", text, string.format(L.SHARED_COUNTS, #list)), subs = {} }
+    local live = {}
+    for _, e in ipairs(list) do
+        local name = (e.questID > 0 and WC.QuestTitle(e.questID)) or (e.quest ~= "" and e.quest) or L.QUEST_UNKNOWN:format(e.questID)
+        local have, need = quest_count(e)
+        if e.parked then
+            local why = e.level and string.format(L.SHARED_LEVEL, math.floor(e.level)) or e.why or L.SHARED_LATER
+            out.subs[#out.subs + 1] = { text = string.format(L.SHARED_PARKED, name, why), dim = true, questID = e.questID }
+        else
+            local main = out.subs[1]
+            if not (main and not main.dim) then
+                main = { text = "", dim = false, parts = {} }
+                table.insert(out.subs, 1, main)
+            end
+            main.parts[#main.parts + 1] = need and string.format("%s %d/%d", name, have, need) or name
+            main.text = table.concat(main.parts, " \194\183 ")
+        end
+    end
+    return out
+end
+
+-- The creature a kill step names ("Kill Lashtail Raptor 0/10" -> "lashtail raptor"), or nil for any other step.
+local function kill_key(s)
+    if s.kind ~= "objective" or s.shared or (s.questID or 0) <= 0 then return nil end
+    local label = type(s.label) == "string" and s.label or ""
+    local t = s.objType
+    if not (t == "kill" or t == "monster" or label:lower():find("^kill ")) then return nil end
+    local key = label:lower():gsub("%s*%(?%d+/%d+%)?", ""):gsub("^kill%s+", ""):gsub("^%s+", ""):gsub("%s+$", "")
+    return key ~= "" and (tostring(s.map) .. ":" .. key) or nil
+end
+
+-- Two or more kill steps (one per quest) on the same creature in one badge become one step carrying `shared`: a copy of the
+-- first with `joined` listing the originals. Older plans (no `shared`) read the same as a 1.9 one. Pure; the originals stay.
+function WC.JoinKills(groups)
+    for _, g in ipairs(groups) do
+        local byKey = {}
+        for _, s in ipairs(g.steps) do
+            local key = kill_key(s)
+            if key then
+                byKey[key] = byKey[key] or {}
+                local dup = false
+                for _, o in ipairs(byKey[key]) do if o.questID == s.questID then dup = true end end
+                if not dup then table.insert(byKey[key], s) end
+            end
+        end
+        local out, replaced = {}, {}
+        for _, s in ipairs(g.steps) do
+            local key = kill_key(s)
+            local list = key and byKey[key]
+            if not (list and #list > 1) then
+                out[#out + 1] = s
+            elseif list[1] == s then
+                local copy = {}
+                for k, v in pairs(s) do copy[k] = v end
+                copy.joined, copy.shared = list, {}
+                for i, o in ipairs(list) do
+                    copy.shared[i] = { questID = o.questID, quest = o.quest or "", parked = false }
+                    replaced[o] = copy
+                end
+                out[#out + 1] = copy
+            end
+        end
+        if next(replaced) then
+            g.steps = out
+            if g.next and replaced[g.next] then g.next = replaced[g.next] end
+        end
+    end
+    return groups
+end
+
+-- The plan's `later` stops as steps for a map where the plan has no run step left: in the plan's own order, turn-ins
+-- included, each shaped like a live step so the map and the panel draw it the same way. {} when the map has run steps.
+function WC.LaterSteps(mapID)
+    local p = WC.plan
+    local out = {}
+    if not (p and mapID and p.later and #p.later > 0) then return out end
+    for _, st in ipairs(p.steps) do
+        if st.map == mapID and not p.done[st.n] then return out end
+    end
+    for i, it in ipairs(p.later) do
+        if it.map == mapID then
+            local state = WC.PlanQuestState(it.questID)
+            local kind = it.kind or "objective"
+            local skip = state == "turnedin" or (kind == "pickup" and state ~= "none") or (kind == "objective" and state == "ready")
+            if not skip then
+                local title = WC.QuestTitle(it.questID) or L.QUEST_UNKNOWN:format(it.questID)
+                local text = it.npc and string.format("%s (%s)", title, it.npc) or title
+                local label = kind == "turnin" and string.format(L.HERE_TURNIN, text) or kind == "pickup" and string.format(L.HERE_PICKUP, text) or title
+                out[#out + 1] = { n = 300000 + i, synthetic = true, kind = kind, questID = it.questID, questIDs = {}, quest = title, label = label,
+                    approx = false, map = it.map, x = it.x, y = it.y, unlockedBy = {}, unlocks = {}, live = true, later = true, place = it.npc }
+            end
+        end
+    end
+    return out
+end
+
+-- How many things are still open outside the numbered route: live quest-log steps and the plan's `later` stops not yet
+-- turned in. The "Plan complete" line is shown only when this is 0 as well.
+function WC.OpenExtras()
+    local p = WC.plan
+    if not p then return 0 end
+    local n = 0
+    for _, st in ipairs(p.live or {}) do if not WC.StepDismissed(st) then n = n + 1 end end
+    local have = {}
+    for _, st in ipairs(p.live or {}) do have[st.questID] = true end
+    for _, it in ipairs(p.later or {}) do
+        local state = WC.PlanQuestState(it.questID)
+        if not have[it.questID] and state ~= "turnedin" and not (it.kind == "pickup" and state ~= "none") then n = n + 1 end
+    end
+    return n
+end
+
+-- "Plan complete (N steps)" unless something is still open: then "N more to do".
+function WC.PlanDoneText(total)
+    local open = WC.OpenExtras()
+    if open > 0 then return string.format(L.PLAN_OPEN_MORE, open) end
+    return string.format(L.PLAN_DONE, total)
 end
 
 -- "Plan from 4:38 PM; /reload to refresh it" once the plan is old and the live log disagrees with it, else nil.

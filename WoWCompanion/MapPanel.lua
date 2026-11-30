@@ -71,6 +71,13 @@ function WC.PanelModel(opts)
             local row = { step = s, n = s.n, kind = s.kind, icon = KIND_ICON[s.kind] and WC.ICONS[KIND_ICON[s.kind]] or nil,
                 title = WC.StepTitle(s), sub = WC.StepSubLine(s), isNext = opts.nextStep == s or (opts.nextStep ~= nil and opts.nextStep.live == true and opts.nextStep.n == s.n),
                 done = isDone }
+            local lines = s.shared and WC.SharedLines(s)
+            if lines then
+                row.title = lines.title
+                local text = {}
+                for _, sub in ipairs(lines.subs) do text[#text + 1] = sub.dim and ("|cff909090" .. sub.text .. "|r") or sub.text end
+                row.sub, row.subs, row.parked = table.concat(text, "\n"), lines.subs, #lines.subs > 0 and lines.subs[#lines.subs].dim or nil
+            end
             if not WC.HasPlace(s) and not (s.place and s.place ~= "") then
                 row.sub = ((row.sub and row.sub ~= "") and (row.sub .. " ") or "") .. L.PLAN_LOCATION_UNKNOWN
             end
@@ -134,7 +141,7 @@ function WC.PanelHeader()
     local done, total = WC.PlanCounts()
     local step = WC.PlanNext()
     local h = { title = L.ADDON_NAME, advice = string.format(L.PANEL_ADVICE_TIME, WC.FormatClock(p.generated or 0)) }
-    if not step then h.step, h.dist = string.format(L.PLAN_DONE, total), "" return h end
+    if not step then h.step, h.dist = WC.PlanDoneText(total), "" return h end
     h.step = string.format(step.hereFirst and L.HERE_FIRST or L.PANEL_STEP, WC.StepNumber(step), total)
     local mapID, px, py = WC.PlayerPos()
     if mapID == step.map and px then
@@ -410,6 +417,34 @@ local function fill_row(f, i, m, y)
     return r
 end
 
+-- The steps the list is built from: for one map, the very steps the map's badges and the main panel's HERE use (route
+-- steps, live steps, `later` stops, joined hunts), then the plan's other steps on it; for all zones, the plan's steps and
+-- the live ones. Done steps ride along (the model files them under Completed).
+function WC.PanelSteps(mapID, all)
+    local p = WC.plan
+    local steps, covered = {}, {}
+    local function add(s) if not covered[s] then covered[s] = true steps[#steps + 1] = s end end
+    if not all and mapID then
+        for _, g in ipairs(WC.MapBadgeGroups(mapID)) do
+            for _, s in ipairs(g.steps) do
+                add(s)
+                for _, j in ipairs(s.joined or {}) do covered[j] = true end
+            end
+        end
+    end
+    for _, s in ipairs(p.steps) do add(s) end
+    if all then
+        local have = {}
+        for _, s in ipairs(p.steps) do have[(s.questID or 0) .. s.kind] = true end
+        local extra = { unpack(p.live or {}) }
+        for _, s in ipairs(WC.LiveTurnInSteps and WC.LiveTurnInSteps() or {}) do extra[#extra + 1] = s end
+        for _, s in ipairs(extra) do
+            if not (have[(s.questID or 0) .. s.kind] or WC.StepDismissed(s)) then add(s) end
+        end
+    end
+    return steps
+end
+
 -- Redraws the list and header from the live plan. A no-op unless our tab is selected.
 function WC.RefreshMapPanel()
     local f, st = mp(), WC.panelState
@@ -450,11 +485,14 @@ function WC.RefreshMapPanel()
         y = y + fill_row(f, used, m, y).hh
     end
     if p then
-        local model = WC.PanelModel({ steps = p.steps, done = p.done, nextStep = WC.PlanNext(), mapID = shown_map(),
+        local mapID = shown_map()
+        local steps = WC.PanelSteps(mapID, all)
+        local model = WC.PanelModel({ steps = steps, done = p.done, nextStep = WC.PlanNext(), mapID = mapID,
             allZones = all, showDone = WC.Setting("panelShowDone") })
         for _, m in ipairs(model.rows) do put(m, all) end
-        f.empty:SetShown(#model.rows == 0 and #model.done == 0)
-        f.empty:SetText(L.PANEL_EMPTY)
+        local empty = #model.rows == 0 and #model.done == 0
+        f.empty:SetShown(empty)
+        f.empty:SetText(string.format(L.PANEL_EMPTY, L.PANEL_THIS_MAP))
         f.doneHead:SetShown(#model.done > 0)
         if #model.done > 0 then
             f.doneHead:SetText(string.format(L.PANEL_COMPLETED, #model.done))
@@ -463,7 +501,9 @@ function WC.RefreshMapPanel()
             y = y + 26
             if st.doneOpen then for _, m in ipairs(model.done) do put(m, false) end end
         end
-        f.footer:SetText(WC.PanelFooter(p.steps))
+        local listed = {}
+        for _, m in ipairs(model.rows) do listed[#listed + 1] = m.step end
+        f.footer:SetText(empty and "" or WC.PanelFooter(listed)) -- never under the empty message
     else
         f.empty:SetText(L.PANEL_NO_PLAN)
         f.empty:Show()
