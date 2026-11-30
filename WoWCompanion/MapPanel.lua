@@ -101,6 +101,41 @@ function WC.PanelModel(opts)
     return out
 end
 
+-- The map side panel in the area view: the panel's area model (WC.AreaPanelModel, the one the map's badges and the main
+-- panel's NOW / NEXT / THEN come from) as groups { area, letter, count, rows }, in route order. A row is the step view's row
+-- with `n` the task's number in its area, as the map shows it. mapID limits the groups to areas on that map (nil: all).
+function WC.AreaSideModel(mapID, pm, px, py)
+    local A = WC.AreaPanelModel(pm, px, py)
+    if not A then return nil end
+    local list = {}
+    if A.now then list[1] = { area = A.now.area, tasks = A.now.tasks, current = true } end
+    for _, u in ipairs(A.upcoming) do list[#list + 1] = { area = u.area, tasks = u.tasks } end
+    local out = { total = A.total, now = A.now, groups = {} }
+    for _, g in ipairs(list) do
+        local a = g.area
+        if not mapID or a.map == mapID then
+            local grp = { area = a, letter = a.id, current = g.current, rows = {}, count = 0 }
+            for _, t in ipairs(g.tasks) do
+                if t.state ~= "skip" then
+                    local task = t.task
+                    local x, y = WC.AreaTaskSpot(a, task)
+                    local label = task.label ~= "" and task.label or (task.questIDs[1] and WC.QuestTitle(task.questIDs[1])) or ""
+                    local done = t.state == "done"
+                    if not done then grp.count = grp.count + 1 end
+                    local first = not done and not grp.hasNext
+                    if first then grp.hasNext = true end
+                    grp.rows[#grp.rows + 1] = { n = t.n, kind = task.kind, title = label, done = done, unready = t.state == "waiting",
+                        isNext = grp.current == true and first,
+                        step = { n = a.id .. ":" .. t.n, kind = task.kind, questID = task.questIDs[1] or 0, quest = label, label = label,
+                            map = a.map, x = x or a.x, y = y or a.y, area = a.id } }
+                end
+            end
+            out.groups[#out.groups + 1] = grp
+        end
+    end
+    return out
+end
+
 -- The summed straight legs of the steps in yards, or nil when any leg's map has no real size from the client (the
 -- header's "125 yd W" uses the same WC.PlanDistance and WC.MapYards).
 function WC.PlanYards(steps)
@@ -141,6 +176,17 @@ function WC.PanelHeader()
     local done, total = WC.PlanCounts()
     local step = WC.PlanNext()
     local h = { title = L.ADDON_NAME, advice = string.format(L.PANEL_ADVICE_TIME, WC.FormatClock(p.generated or 0)) }
+    if WC.AreaViewOn() then -- "Area A of 5 · 949 yd NW": the area view counts areas, not steps
+        local pm, px, py = WC.PlayerPos()
+        local A = WC.AreaPanelModel(pm, px, py)
+        if A and A.now then
+            h.step = string.format(L.AREA_HEAD, A.now.area.id, A.total)
+            h.dist = A.now.distance and string.format(L.PANEL_DISTANCE, math.floor(A.now.distance + 0.5), A.now.dir) or L.PANEL_ELSEWHERE
+            return h
+        end
+        h.step, h.dist = WC.PlanDoneText(total), ""
+        return h
+    end
     if not step then h.step, h.dist = WC.PlanDoneText(total), "" return h end
     h.step = string.format(step.hereFirst and L.HERE_FIRST or L.PANEL_STEP, WC.StepNumber(step), total)
     local mapID, px, py = WC.PlayerPos()
@@ -484,7 +530,38 @@ function WC.RefreshMapPanel()
         used = used + 1
         y = y + fill_row(f, used, m, y).hh
     end
-    if p then
+    local side
+    if p and WC.AreaViewOn() then
+        local pm, px, py = WC.PlayerPos()
+        side = WC.AreaSideModel(not all and shown_map() or nil, pm, px, py)
+    end
+    if side then
+        local total = 0
+        for _, g in ipairs(side.groups) do
+            heads = heads + 1
+            local h = f.zoneHeads[heads]
+            if not h then
+                h = f.child:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                f.zoneHeads[heads] = h
+            end
+            h:ClearAllPoints()
+            h:SetPoint("TOPLEFT", f.child, "TOPLEFT", PAD + 4, -(y + 4))
+            h:SetText(WC.SafeText(string.format(L.AREA_GROUP, g.letter, g.area.name, g.count == 1 and L.AREA_TASKS_ONE or string.format(L.AREA_TASKS, g.count))))
+            h:SetTextColor(SEL[1], SEL[2], SEL[3])
+            h:Show()
+            y = y + 22
+            for _, m in ipairs(g.rows) do
+                used = used + 1
+                y = y + fill_row(f, used, m, y).hh
+            end
+            total = total + g.count
+        end
+        local empty = #side.groups == 0
+        f.empty:SetShown(empty)
+        f.empty:SetText(string.format(L.PANEL_EMPTY, L.PANEL_THIS_MAP))
+        f.doneHead:Hide()
+        f.footer:SetText(empty and "" or (total == 1 and L.AREA_TASKS_ONE or string.format(L.AREA_TASKS, total)))
+    elseif p then
         local mapID = shown_map()
         local steps = WC.PanelSteps(mapID, all)
         local model = WC.PanelModel({ steps = steps, done = p.done, nextStep = WC.PlanNext(), mapID = mapID,

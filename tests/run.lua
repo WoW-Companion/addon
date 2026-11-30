@@ -8886,7 +8886,7 @@ cases[#cases + 1] = { "areas: finishing area A's tasks moves NOW to B, ticks fol
     local S = WC.PanelSections(7001, 5, 90)
     assert(S.areas.now.area.id == "A" and S.areas.now.index == 1 and #S.areas.upcoming == 3)
     local text = WC.AreaNowText(S.areas)
-    assert(text:find("North Camp (area A of 4)", 1, true), text)
+    assert(text:find("A \194\183 North Camp (area A of 4)", 1, true), text)
     QUESTS[101] = "active"
     S = WC.PanelSections(7001, 5, 90)
     local rows = WC.PanelSectionRows(S, 7001, 5, 90)
@@ -8894,8 +8894,8 @@ cases[#cases + 1] = { "areas: finishing area A's tasks moves NOW to B, ticks fol
     for _, r in ipairs(rows) do joined[#joined + 1] = r.text or r.title or "" end
     local all = table.concat(joined, "\n")
     assert(all:find("[x] 1. Pick up Tigers", 1, true) and all:find("[ ] 2+3. ", 1, true), all)
-    assert(all:find("NEXT \194\183 The Hills \194\183 2 min walk \194\183 1 task", 1, true), all)
-    assert(all:find("THEN \194\183 Troll Camp", 1, true), all)
+    assert(all:find("NEXT \194\183 B \194\183 The Hills \194\183 2 min walk \194\183 1 task", 1, true), all)
+    assert(all:find("THEN \194\183 C \194\183 Troll Camp", 1, true), all)
     QUESTS[101], QUESTS[102] = "turnedin", "turnedin"
     S = WC.PanelSections(7001, 5, 90)
     assert(S.areas.now.area.id == "B" and S.areas.now.index == 2 and #S.areas.upcoming == 2)
@@ -8920,6 +8920,61 @@ cases[#cases + 1] = { "areas: standing in an area makes it current, the setting 
     WorldMapFrame = nil
     WC.db.settings.planView = "areas"
     assert(WC.AreaViewOn())
+    restore()
+end }
+
+cases[#cases + 1] = { "areas: the panel, the side panel and the map badges use the same letters in the same order", function()
+    local WC, restore = areas_client("areas5")
+    assert(#WC.plan.areas == 5)
+    local pm, px, py = WC.PlayerPos()
+    local S = WC.PanelSections(7001, px, py)
+    local panel = { S.areas.now.area.id }
+    for _, u in ipairs(S.areas.upcoming) do panel[#panel + 1] = u.area.id end
+    local side = {}
+    local model = WC.AreaSideModel(7001, pm, px, py)
+    for _, g in ipairs(model.groups) do side[#side + 1] = g.letter end
+    local badges = {}
+    for _, b in ipairs(WC.AreaMapModel(7001, pm, px, py).badges) do badges[#badges + 1] = b.letter end
+    assert(table.concat(panel) == "ABCDE" and table.concat(side) == "ABCDE" and table.concat(badges) == "ABCDE",
+        table.concat(panel) .. " " .. table.concat(side) .. " " .. table.concat(badges))
+    local lines = {}
+    for _, r in ipairs(WC.PanelSectionRows(S, 7001, px, py)) do lines[#lines + 1] = r.text or r.title or "" end
+    local all = table.concat(lines, "\n")
+    assert(all:find("NOW \194\183 A \194\183 North Camp (area A of 5)", 1, true), all)
+    assert(all:find("NEXT \194\183 B \194\183 The Hills \194\183 2 min walk", 1, true), all)
+    assert(all:find("THEN \194\183 C \194\183 Troll Camp", 1, true) and all:find("THEN \194\183 E \194\183 The Outpost \194\183 walk ~820 yd \194\183 2 tasks", 1, true), all)
+    assert(model.groups[1].rows[1].title == "Pick up Tigers" and model.groups[5].count == 2)
+    local h = WC.PanelHeader()
+    assert(h.step == "Area A of 5" and not h.step:find("Step", 1, true), h.step)
+    restore()
+end }
+
+cases[#cases + 1] = { "areas: the current area's task numbers agree on the panel, the side panel and the map", function()
+    local WC, restore = areas_client("areas5")
+    local pm, px, py = WC.PlayerPos()
+    local S = WC.PanelSections(7001, px, py)
+    local map = WC.AreaMapModel(7001, pm, px, py)
+    local side = WC.AreaSideModel(7001, pm, px, py).groups[1]
+    local mapNums, sideNums, panelNums = {}, {}, {}
+    for _, t in ipairs(map.tasks) do mapNums[#mapNums + 1] = t.n end
+    for _, r in ipairs(side.rows) do sideNums[#sideNums + 1] = r.n end
+    for _, t in ipairs(S.areas.now.tasks) do panelNums[#panelNums + 1] = t.n end
+    assert(table.concat(mapNums, ",") == "1,2,3,4" and table.concat(sideNums, ",") == "1,2,3,4" and table.concat(panelNums, ",") == "1,2,3,4",
+        table.concat(mapNums, ",") .. " " .. table.concat(sideNums, ",") .. " " .. table.concat(panelNums, ","))
+    local only = WC.AreaSideModel(7002, pm, px, py)
+    assert(#only.groups == 0, "This map lists only the areas on that map")
+    restore()
+end }
+
+cases[#cases + 1] = { "areas: the step view keeps its steps header and rows", function()
+    local WC, restore = areas_client("areas5")
+    WC.db.settings.planView = "steps"
+    local pm, px, py = WC.PlayerPos()
+    assert(WC.AreaPanelModel(pm, px, py) == nil)
+    local h = WC.PanelHeader()
+    assert(h.step:find("^Step %d+/%d+$"), h.step)
+    assert(WC.PanelSections(7001, px, py).areas == nil)
+    WC.db.settings.planView = "areas"
     restore()
 end }
 
