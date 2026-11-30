@@ -1417,7 +1417,7 @@ cases[#cases + 1] = { "plan: pins are drawn on the matching map only, the next o
     WC.RefreshMapPins()
     local p = {}
     for _, f in ipairs(frames) do if f.planGroup then p[#p + 1] = f end end
-    assert(#p == 2 and p[1].shown and p[1].w > p[2].w and p[1].num.text == "1\194\1833") -- steps 1 and 3 share a spot
+    assert(#p == 2 and p[1].shown and p[1].w > p[2].w and p[1].num.text == "1" and p[1].more.text == "+1") -- steps 1 and 3 share a spot: one number and a pip
     assert(p[2].anchor.points[1][4] == 600 and p[2].anchor.points[1][5] == -250)
     WorldMapFrame.GetMapID = function() return 1 end
     WC.RefreshMapPins()
@@ -6665,6 +6665,29 @@ cases[#cases + 1] = { "seen: flight points are queried on the continent with eac
     C_TaxiMap, C_Timer, C_Map = nil, nil, nil
 end }
 
+cases[#cases + 1] = { "seen: a continent node gets its zone and zone position from the zone's rectangle", function()
+    seen_client()
+    local fire = timers()
+    C_Map.GetBestMapForUnit = function() return 1434 end
+    local infos = { [1434] = { mapID = 1434, mapType = 3, parentMapID = 1415 }, [1415] = { mapID = 1415, mapType = 2, parentMapID = 947 } }
+    C_Map.GetMapInfo = function(id) return infos[id] end
+    C_Map.GetMapInfoAtPosition = function(m, x, y) return { mapID = 1434 } end
+    C_Map.GetMapRectOnMap = function(zone, cont)
+        assert(zone == 1434 and cont == 1415)
+        return 0.40, 0.60, 0.70, 0.90 -- left, right, top, bottom on the continent
+    end
+    C_TaxiMap = { GetAllTaxiNodes = function(map)
+        assert(map == 1415)
+        return { { nodeID = 5, name = "Grom'gol, Stranglethorn", state = 1, position = { x = 0.45, y = 0.847 } } }
+    end }
+    Stub.fire(frames, "TAXIMAP_OPENED")
+    fire()
+    local n = flight_points().nodes[1]
+    assert(n.map == 1415 and n.x == 45 and n.y == 84.7, "continent fields kept")
+    assert(n.zoneMap == 1434 and n.zoneX == 25 and n.zoneY == 73.5, tostring(n.zoneMap) .. " " .. tostring(n.zoneX) .. " " .. tostring(n.zoneY))
+    C_TaxiMap, C_Timer, C_Map = nil, nil, nil
+end }
+
 cases[#cases + 1] = { "seen: flight points without a continent are kept and marked relative", function()
     seen_client()
     local fire = timers()
@@ -8378,7 +8401,7 @@ cases[#cases + 1] = { "live order: far NOW with a known flight gives the hint, u
     local WC = live_client(50, 88)
     local flights = { { name = "Booty Bay", map = 7001, x = 50, y = 90 }, { name = "Grom'gol", map = 7001, x = 50, y = 20 } }
     local hint = WC.FlightHint(flights, 7001, 50, 88, { x = 50, y = 10 }, 3000, 3000)
-    assert(hint == "Fly Booty Bay to Grom'gol, then 300 yd N", tostring(hint))
+    assert(hint == "Fly from Booty Bay to Grom'gol, then 300 yd N", tostring(hint))
     assert(WC.FlightHint(flights, 7001, 50, 88, { x = 50, y = 70 }, 3000, 3000) == nil, "near: no hint")
     assert(WC.FlightHint({ flights[1] }, 7001, 50, 88, { x = 50, y = 10 }, 3000, 3000) == nil, "one master: no flight")
     assert(WC.FlightHint(nil, 7001, 50, 88, { x = 50, y = 10 }, 3000, 3000) == nil)
@@ -8395,7 +8418,51 @@ cases[#cases + 1] = { "live order: far NOW with a known flight gives the hint, u
     LIVE_TIME = 200
     WC.plan.done[4], WC.plan.done[5], WC.plan.done[6] = true, true, true
     S = WC.PanelSections(7001, 50, 88)
-    assert(S.now.step.n == 1 and S.now.hint == "Fly Booty Bay to Grom'gol, then 300 yd N", tostring(S.now.hint))
+    assert(S.now.step.n == 1 and S.now.hint == "Fly from Booty Bay to Grom'gol, then 300 yd N", tostring(S.now.hint))
+end }
+
+cases[#cases + 1] = { "badge: a grouped stop shows one number and a +N pip, never 10·11", function()
+    local WC = plan_client(nil)
+    local t, more = WC.BadgeLabel({ { n = 10 }, { n = 11 } })
+    assert(t == "10" and more == "+1", t .. more)
+    t, more = WC.BadgeLabel({ { n = 12 }, { n = 13 }, { n = 14 } })
+    assert(t == "12" and more == "+2", t .. more)
+    t, more = WC.BadgeLabel({ { n = 7 } })
+    assert(t == "7" and more == "")
+    local steps = { { n = 1 }, { n = 2 }, liveLabel = "14\194\18315" }
+    steps.liveNums = { [steps[1]] = 14, [steps[2]] = 15 }
+    t, more = WC.BadgeLabel(steps)
+    assert(t == "14" and more == "+1", "live label: " .. t .. more)
+    for _, size in ipairs({ 14, 20, 40 }) do -- smallest to largest badge: the single number is narrower than the group label
+        local d = WC.TagDiameter(size)
+        assert(WC.TagWidth(d, "10") < WC.TagWidth(d, "10\194\18311"), "the group label would be wider: " .. size)
+    end
+end }
+
+cases[#cases + 1] = { "panel plan: one step serving two quests is one row, not a header and a repeat", function()
+    local WC = plan_client(nil)
+    WC.plan = { steps = {
+        { n = 7, kind = "pickup", questID = 10, questIDs = { 10, 11 }, quest = "Quest 10", label = "Pick up Ears, Takeover from Kebok", map = 7001, x = 50, y = 50 },
+    }, done = {}, generated = 1, live = {} }
+    C_Map = { GetBestMapForUnit = function() return 7001 end, GetMapWorldSize = function() return 1000, 1000 end,
+        GetPlayerMapPosition = function() return { GetXY = function() return 0.5, 0.5 end } end }
+    WC.ShowPanel()
+    WC.Refresh()
+    local text = table.concat(panel_lines(WC), "\n")
+    local _, n = text:gsub("Pick up Ears, Takeover from Kebok", "")
+    assert(n == 1, "listed once, got " .. n .. ": " .. text)
+end }
+
+cases[#cases + 1] = { "live order: flight hints name places, not flight masters", function()
+    local WC = live_client(50, 88)
+    local flights = { { name = "Gringer", node = "Booty Bay", map = 7001, x = 50, y = 90 }, { name = "Thysta", node = "Grom'gol", map = 7001, x = 50, y = 20 } }
+    assert(WC.FlightHint(flights, 7001, 50, 88, { x = 50, y = 10 }, 3000, 3000) == "Fly from Booty Bay to Grom'gol, then 300 yd N")
+    local nodes = { { name = "Grom'gol Base Camp", zoneMap = 7001, zoneX = 51, zoneY = 21, map = 12, x = 40, y = 40 },
+        { name = "Far Away", zoneMap = 7001, zoneX = 90, zoneY = 90 } }
+    assert(WC.FlightPlace(flights[2], nodes) == "Grom'gol Base Camp", "a captured node beats the zone")
+    assert(WC.FlightPlace({ name = "Bob", map = 7001, x = 0, y = 0 }, nodes) == "Bob", "no place known: the name")
+    local f = WC.ParseLiveFields({ flights = { { name = "Gringer", node = "Booty Bay", map = 7001, x = 50, y = 90 } } })
+    assert(f[1].node == "Booty Bay")
 end }
 
 cases[#cases + 1] = { "live order: the section headers read plainly and explain themselves; a far start says re-routed", function()

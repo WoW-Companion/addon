@@ -332,7 +332,34 @@ function WC.FlightLeg(flights, mapID, px, py, target, w, h)
     if not from or not to or from == to or from.name == to.name then return nil end
     if fd + td > direct - WC.FLIGHT_MIN_SAVING then return nil end
     local d, dir = WC.PlanDistance(to.x, to.y, target.x, target.y, w, h)
-    return { from = from.name, to = to.name, yards = math.floor(d + 0.5), dir = dir }
+    local fromName, toName = WC.FlightPlace(from), WC.FlightPlace(to)
+    if fromName == toName then return nil end
+    return { from = fromName, to = toName, yards = math.floor(d + 0.5), dir = dir }
+end
+
+local NODE_NEAR = 12 -- zone-map units (0-100): a captured node this close to a flight master is that master's flight point
+
+-- The character's captured flight points (Seen.lua), or an empty list.
+function WC.FlightNodes()
+    local chars = WC.db and WC.db.characters
+    if type(chars) ~= "table" or not (UnitName and GetRealmName) then return {} end
+    local rec = chars[(GetRealmName() or "") .. ":" .. tostring(UnitName("player"))]
+    local fp = type(rec) == "table" and rec.flightPoints
+    return type(fp) == "table" and type(fp.nodes) == "table" and fp.nodes or {}
+end
+
+-- The place a flight master stands in, for a travel line: the captured flight point nearest it on its zone map,
+-- else the plan's `node` zone, else the master's own name. Never the NPC name when a place is known.
+function WC.FlightPlace(f, nodes)
+    local best, bd
+    for _, n in ipairs(nodes or WC.FlightNodes()) do
+        if type(n) == "table" and n.zoneMap == f.map and n.zoneX and n.zoneY and type(n.name) == "string" and n.name ~= "" then
+            local dx, dy = n.zoneX - f.x, n.zoneY - f.y
+            local d = math.sqrt(dx * dx + dy * dy)
+            if d <= NODE_NEAR and (not bd or d < bd) then best, bd = n.name, d end
+        end
+    end
+    return best or (type(f.node) == "string" and f.node ~= "" and f.node) or f.name
 end
 
 -- A hint "Fly A to B, then N yd D" for the NOW stop, or nil.

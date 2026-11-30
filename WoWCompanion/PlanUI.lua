@@ -145,6 +145,24 @@ function WC.PinLabel(steps)
     return first .. "\194\183" .. last
 end
 
+-- The map badge's text: one number, never "10·11" (a group would not fit the round badge), and the count of further
+-- stops at the same spot for the small "+N" pip ("" when the badge stands for one stop). A name label stays whole.
+-- The panel keeps WC.PinLabel's "10·11".
+function WC.BadgeLabel(steps)
+    local label, isName = WC.PinLabel(steps)
+    if isName then return label, "", true end
+    local first, last = label:match("^(%d+)\194\183(%d+)$")
+    if not first then return label, "" end
+    local seen, distinct = {}, 0
+    for _, s in ipairs(steps) do
+        local n = steps.liveNums and steps.liveNums[s] or tonumber(s.n)
+        if n and not seen[n] then seen[n] = true distinct = distinct + 1 end
+    end
+    local extra = distinct - 1
+    if extra < 1 then extra = math.max(1, tonumber(last) - tonumber(first)) end
+    return first, "+" .. extra
+end
+
 -- The ellipsis for a cut map label: "…" when the client font draws it (measuring it gives a width), else "...".
 -- `measure` is function(text) -> pixel width, or nil when no font is at hand.
 local ELLIPSIS = "\226\128\166" -- glyph-ok: U+2026, only used after the font measured it
@@ -210,6 +228,9 @@ function WC.BadgeParts(p, inset, notch, font, notchInset)
     WC.ApplyBadgeFill(p)
     p.num = p:CreateFontString(nil, "OVERLAY", font)
     p.num:SetPoint("CENTER", p, "CENTER", 0, 0)
+    p.more = p:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall") -- "+N": further stops at this spot
+    p.more:SetPoint("CENTER", p, "BOTTOMRIGHT", -2, 2)
+    p.more:SetTextColor(1, 0.82, 0.2)
     p.notchBg = p:CreateTexture(nil, "OVERLAY")
     p.notchBg:SetTexture(DISC)
     p.notchBg:SetSize(notch, notch)
@@ -578,6 +599,7 @@ function WC.DrawGhosts(canvas, mapID, first, w, h, scale, where, spot)
             p.ring:Show()
             if p.icon then p.icon:Hide() end
             p.num:SetText(tostring(s.n))
+            if p.more then p.more:SetText("") end
             p.num:SetTextColor(0.6, 0.6, 0.6)
             p.glow:Hide()
             p.notchBg:Hide()
@@ -785,6 +807,7 @@ function WC.DrawTempPin()
     p.glow:SetVertexColor(gc[1], gc[2], gc[3], WC.Setting("glowOpacity"))
     p.glow:Show()
     p.num:SetText("")
+    if p.more then p.more:SetText("") end
     p.mark:SetText("")
     p.notchBg:Hide()
     p.label:SetText(WC.SafeText and WC.SafeText(t.label) or t.label)
@@ -833,7 +856,7 @@ function WC.DrawZoneChain(canvas, mapID, groups, used, w, h, scale, base, where,
             used_g[g] = true
             chain[#chain + 1] = n
             for _, p in ipairs(pins) do
-                if p.planGroup == g and p:IsShown() then p.num:SetText(tostring(#chain)) end
+                if p.planGroup == g and p:IsShown() then p.num:SetText(tostring(#chain)) if p.more then p.more:SetText("") end end
             end
         end
     end
@@ -861,6 +884,7 @@ function WC.DrawZoneChain(canvas, mapID, groups, used, w, h, scale, base, where,
     p.notchBg:Hide()
     p.mark:SetText("")
     p.num:SetText("")
+    if p.more then p.more:SetText("") end
     if p.pulse then p.pulse:Stop() end
     if p.lock then p.lock:Hide() end
     if p.SetAlpha then p:SetAlpha(1) end
@@ -937,7 +961,7 @@ function WC.RefreshMapPins()
         a:SetPoint("CENTER", canvas, "TOPLEFT", ox, oy)
         p:SetScale(scale)
         p:ClearAllPoints()
-        local label, isName = WC.PinLabel(g.steps)
+        local label, more, isName = WC.BadgeLabel(g.steps)
         if isName then -- a name, not a step number: cut it to fit, ending in an ellipsis
             local fs = p.num
             local ell = WC.LabelEllipsis(fs.GetStringWidth and function(t) fs:SetText(t) return fs:GetStringWidth() end)
@@ -977,6 +1001,7 @@ function WC.RefreshMapPins()
         if p.pulseAnim then p.pulseAnim:SetDuration(PULSE_SECONDS.map / WC.Setting("pulseSpeed")) end
         p.glow:SetShown(g.isNext or WC.GroupHot(g))
         p.num:SetText(label)
+        if p.more then p.more:SetText(more) end
         if not marker then
             local notch = WC.PinNotch(WC.PinGroupKind(g))
             p.mark:SetText(notch or "")
