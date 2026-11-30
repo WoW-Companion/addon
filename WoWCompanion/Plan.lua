@@ -435,13 +435,15 @@ function WC.ParsePlan(plan, player)
                 objType = type(s.objType) == "string" and s.objType ~= "" and plain(s.objType):lower() or nil,
                 place = type(s.place) == "string" and s.place ~= "" and plain(s.place) or nil, -- 1.3: where the work is done
                 after = type(s.after) == "table" and #id_list(s.after) > 0 and id_list(s.after) or nil, -- route steps to finish first
+                area = type(s.area) == "string" and s.area ~= "" and plain(s.area) or nil, -- 1.8: the letter of the area the step belongs to
             }
         end
     end
     local exit, trips, parked, find, errands = WC.ParsePanelFields(entry)
     local flights, start = WC.ParseLiveFields(entry)
     return steps, nil, tonumber(plan.generated) or 0, WC.ParseGuidance(entry.guidance or entry.guides), WC.ParseHere(entry.here), WC.ParseLater(entry.later),
-        WC.ParseFinishers(entry.finishers), WC.ParseZones(entry.zones, steps), exit, trips, parked, find, errands, flights, start, #chores > 0 and chores or nil
+        WC.ParseFinishers(entry.finishers), WC.ParseZones(entry.zones, steps), exit, trips, parked, find, errands, flights, start, #chores > 0 and chores or nil,
+        WC.ParseAreas(entry.areas or plan.areas)
 end
 
 -- Yards and compass point from (x1,y1) to (x2,y2), both in map percent, on a map w by h yards.
@@ -565,7 +567,7 @@ function WC.DismissPlanLag() WC.lagDismissed = true end
 
 -- Loads the plan for this character and its saved done marks (a new plan starts clean).
 function WC.PlanInit()
-    local steps, _, generated, guidance, here, later, finishers, zones, exit, trips, parked, find, errands, flights, start, chores = WC.ParsePlan(WoWCompanionPlan, UnitName("player"))
+    local steps, _, generated, guidance, here, later, finishers, zones, exit, trips, parked, find, errands, flights, start, chores, areas = WC.ParsePlan(WoWCompanionPlan, UnitName("player"))
     WC.plan = nil
     WC.planError = nil
     if not steps then
@@ -581,7 +583,7 @@ function WC.PlanInit()
     end
     WC.plan = { steps = steps, generated = generated, done = saved.done, open = {}, newAt = {},
         guidance = guidance, here = here, later = later or {}, finishers = finishers, zones = zones, live = {}, liveSig = "",
-        exit = exit, trips = trips, parked = parked, find = find, errands = errands, chores = chores }
+        exit = exit, trips = trips, parked = parked, find = find, errands = errands, chores = chores, areas = areas }
     for _, st in ipairs(steps) do
         if st.locked then WC.plan.hasLocked = true end
     end
@@ -1932,3 +1934,196 @@ events:SetScript("OnEvent", function(_, event, a, b)
         WC.LiveUpdate(event, a, b)
     end
 end)
+
+-- ---------------------------------------------------------------- Plan.lua 1.8: areas
+-- The route by area: a few named areas (letter, name, centre, radius in yards), each with tasks. The steps stay for the
+-- step view and for an older plan; a plan with no `areas` always shows steps.
+
+local TASK_KINDS = { pickup = true, turnin = true, hunt = true, objective = true, collect = true, errand = true, travel = true }
+local HUNT_KINDS = { hunt = true, objective = true, collect = true }
+local AREA_YARDS = 300 -- a ring when the plan gives no radius
+
+-- The areas of a plan entry as { id, name, map, x, y, radius, eta, travel, tasks = { { kind, label, questIDs, n, x, y, radius } } };
+-- nil when the plan has none (an older plan).
+function WC.ParseAreas(list)
+    if type(list) ~= "table" then return nil end
+    local out = {}
+    for _, a in ipairs(list) do
+        if type(a) == "table" and type(a.id) == "string" and a.id ~= "" and tonumber(a.map) and tonumber(a.x) and tonumber(a.y) then
+            local radius = tonumber(a.radius)
+            local area = { id = plain(a.id), name = plain(type(a.name) == "string" and a.name ~= "" and a.name or a.id),
+                map = tonumber(a.map), x = clamp(tonumber(a.x), 0, 100), y = clamp(tonumber(a.y), 0, 100),
+                radius = radius and radius > 0 and radius or AREA_YARDS, eta = tonumber(a.eta),
+                travel = type(a.travel) == "string" and a.travel ~= "" and plain(a.travel) or nil, tasks = {} }
+            for _, t in ipairs(type(a.tasks) == "table" and a.tasks or {}) do
+                if type(t) == "table" then
+                    local task = { kind = TASK_KINDS[t.kind] and t.kind or "other", label = plain(t.label or ""),
+                        questIDs = id_list(t.questIDs), n = tonumber(t.n) }
+                    if tonumber(t.x) and tonumber(t.y) then
+                        task.x, task.y = clamp(tonumber(t.x), 0, 100), clamp(tonumber(t.y), 0, 100)
+                        task.radius = tonumber(t.radius) and tonumber(t.radius) > 0 and tonumber(t.radius) or nil
+                    end
+                    area.tasks[#area.tasks + 1] = task
+                end
+            end
+            out[#out + 1] = area
+        end
+    end
+    return #out > 0 and out or nil
+end
+
+-- True when the plan carries areas and the "Plan view" setting is Areas (the default).
+function WC.AreaViewOn()
+    local p = WC.plan
+    return p ~= nil and p.areas ~= nil and WC.Setting("planView") ~= "steps"
+end
+
+-- "done", "open", "waiting" (a turn-in whose quest is not complete yet) or "skip" (hidden, out of reach, elite while
+-- elites are off, or abandoned) for one task. Ticks come from the live quest log, never from a saved mark.
+function WC.AreaTaskState(area, task)
+    local p = WC.plan
+    local ids = task.questIDs
+    if #ids == 0 then -- an errand: the area's steps of that kind carry its done marks
+        local any, all = false, true
+        for _, s in ipairs(p and p.steps or {}) do
+            if s.area == area.id and s.kind == task.kind and (task.label == "" or s.label == task.label) then
+                any = true
+                if not (p.done[s.n] or WC.StepDismissed(s)) then all = false end
+            end
+        end
+        return (any and all) and "done" or "open"
+    end
+    local counted, open, waiting = 0, 0, 0
+    local logKnown = WC.LogKnown and WC.LogKnown()
+    for _, id in ipairs(ids) do
+        local st = WC.PlanQuestState(id)
+        local gone = logKnown and st == "none" and WC.wasInLog and WC.wasInLog[id] == true
+        local skip = st ~= "turnedin" and (WC.QuestHidden(id) or WC.QuestOutOfReach(id) or gone)
+        if not skip then
+            counted = counted + 1
+            local done
+            if task.kind == "pickup" then done = st ~= "none"
+            elseif task.kind == "turnin" then
+                done = st == "turnedin"
+                if st == "active" then waiting = waiting + 1 end
+            elseif HUNT_KINDS[task.kind] then done = st == "ready" or st == "turnedin"
+            else done = st == "turnedin" end
+            if not done then open = open + 1 end
+        end
+    end
+    if counted == 0 then return "skip" end
+    if open == 0 then return "done" end
+    if waiting == open then return "waiting" end
+    return "open"
+end
+
+-- The tasks of an area still to do ("open" ones, and "waiting" turn-ins when withWaiting), each with its number in the area.
+function WC.AreaOpenTasks(area, withWaiting)
+    local out = {}
+    for i, t in ipairs(area.tasks) do
+        local st = WC.AreaTaskState(area, t)
+        if st == "open" or (withWaiting and st == "waiting") then out[#out + 1] = { task = t, n = i, state = st } end
+    end
+    return out
+end
+
+-- An area is pending while any task is open; a turn-in still waiting on its quest does not hold the route back.
+function WC.AreaPending(area)
+    for _, t in ipairs(area.tasks) do
+        if WC.AreaTaskState(area, t) == "open" then return true end
+    end
+    return false
+end
+
+-- The current area: the one the player stands in (map pm, position px, py in percent) while it has work, else the
+-- first pending area in order. Returns area, its index in the plan, the pending indexes; nil when all are done.
+function WC.AreaCurrent(pm, px, py)
+    local areas = WC.plan and WC.plan.areas
+    if not areas then return nil end
+    local pending = {}
+    for i, a in ipairs(areas) do
+        if WC.AreaPending(a) then pending[#pending + 1] = i end
+    end
+    if #pending == 0 then return nil, nil, pending end
+    local cur = pending[1]
+    if pm and px and py then
+        for _, i in ipairs(pending) do
+            local a = areas[i]
+            if a.map == pm and WC.PlanDistance(px, py, a.x, a.y, WC.MapYards(a.map)) <= a.radius then cur = i break end
+        end
+    end
+    return areas[cur], cur, pending
+end
+
+-- The tasks' place on the map: the task's own spot, else the spot of the area's step for the same quest.
+function WC.AreaTaskSpot(area, task)
+    if task.x and task.y then return task.x, task.y end
+    local want = task.kind == "hunt" and "objective" or task.kind
+    for _, s in ipairs(WC.plan and WC.plan.steps or {}) do
+        if s.area == area.id and s.map == area.map and (s.kind == want or (HUNT_KINDS[task.kind] and s.kind == "objective")) and WC.HasPlace(s) then
+            for _, id in ipairs(task.questIDs) do
+                if id == s.questID then return s.x, s.y end
+            end
+        end
+    end
+end
+
+-- What the world map draws, pure: { badges (one per pending area on the map), tasks (the current area's open tasks,
+-- numbered 1..n within it), shades (hunt regions), lines (area to area, in route order), playerLine, current }.
+function WC.AreaMapModel(mapID, pm, px, py)
+    if not WC.AreaViewOn() then return nil end
+    local areas = WC.plan.areas
+    local cur, ci, pending = WC.AreaCurrent(pm, px, py)
+    local m = { mapID = mapID, badges = {}, tasks = {}, shades = {}, lines = {}, current = cur }
+    for _, i in ipairs(pending) do
+        local a = areas[i]
+        if a.map == mapID then
+            local open = WC.AreaOpenTasks(a, true)
+            m.badges[#m.badges + 1] = { area = a, letter = a.id, x = a.x, y = a.y, radius = a.radius, count = #open, current = a == cur }
+            for _, o in ipairs(open) do
+                if HUNT_KINDS[o.task.kind] then
+                    m.shades[#m.shades + 1] = { area = a, x = o.task.x or a.x, y = o.task.y or a.y, radius = o.task.radius or a.radius }
+                end
+            end
+        end
+    end
+    if cur then
+        for _, o in ipairs(WC.AreaOpenTasks(cur, true)) do
+            local x, y = WC.AreaTaskSpot(cur, o.task)
+            if cur.map == mapID and x then m.tasks[#m.tasks + 1] = { n = o.n, task = o.task, x = x, y = y } end
+        end
+        local prev
+        for _, i in ipairs(pending) do
+            if i >= ci then
+                local a = areas[i]
+                if prev and prev.map == mapID and a.map == mapID then m.lines[#m.lines + 1] = { from = prev, to = a } end
+                prev = a
+            end
+        end
+        if pm == mapID and px and cur.map == mapID then m.playerLine = { x = px, y = py, to = cur } end
+    end
+    return m
+end
+
+-- The panel's area model: { now = { area, index, total, tasks (all, with state), distance, dir }, next = { areas }, count }.
+function WC.AreaPanelModel(pm, px, py)
+    if not WC.AreaViewOn() then return nil end
+    local areas = WC.plan.areas
+    local cur, ci, pending = WC.AreaCurrent(pm, px, py)
+    local out = { total = #areas, upcoming = {} }
+    if cur then
+        local tasks = {}
+        for i, t in ipairs(cur.tasks) do tasks[#tasks + 1] = { task = t, n = i, state = WC.AreaTaskState(cur, t) } end
+        out.now = { area = cur, index = ci, tasks = tasks }
+        if pm == cur.map and px then out.now.distance, out.now.dir = WC.PlanDistance(px, py, cur.x, cur.y, WC.MapYards(cur.map)) end
+        for _, i in ipairs(pending) do
+            if i ~= ci then
+                local a = areas[i]
+                local tasks2 = {}
+                for k, t in ipairs(a.tasks) do tasks2[#tasks2 + 1] = { task = t, n = k, state = WC.AreaTaskState(a, t) } end
+                out.upcoming[#out.upcoming + 1] = { area = a, index = i, tasks = tasks2, open = #WC.AreaOpenTasks(a, true) }
+            end
+        end
+    end
+    return out
+end
