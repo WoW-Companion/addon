@@ -68,7 +68,7 @@ for name in ([[
     GetSpellInfo
     GetMerchantItemID GetMerchantItemCostInfo GetMerchantItemCostItem C_Timer.After
     C_TaxiMap.GetAllTaxiNodes NumTaxiNodes TaxiNodeName TaxiNodeGetType TaxiNodePosition
-    C_Map.GetMapInfo C_Map.GetMapInfoAtPosition C_Map.GetWorldPosFromMapPos C_Map.GetMapPosFromWorldPos CreateVector2D
+    C_Map.GetMapInfo C_Map.GetMapInfoAtPosition C_Map.GetMapRectOnMap C_Map.GetWorldPosFromMapPos C_Map.GetMapPosFromWorldPos CreateVector2D
 ]]):gmatch("%S+") do seen_allowed[name] = true end
 for name in pairs(capture_allowed) do seen_allowed[name] = true end
 

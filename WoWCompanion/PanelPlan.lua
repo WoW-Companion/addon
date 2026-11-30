@@ -486,7 +486,14 @@ local function stop_of(group, nums)
             if st.kind == "turnin" then live = merged_text(st, it.id) end
             it.text = live
         end
-        stop.items = items
+        -- one step serving several quests reads as one line when its text already names them all: a second row would repeat it
+        local list = {}
+        for _, it in ipairs(items) do
+            local prev = list[#list]
+            if not (prev and prev.step == it.step and prev.text == it.text) then list[#list + 1] = it end
+        end
+        items = list
+        stop.items = #items > 1 and items or nil
         stop.text = items[1].text
     end
     return stop

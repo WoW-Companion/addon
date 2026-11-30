@@ -387,13 +387,24 @@ end
 -- The zone a continent position (0-1) falls in, and the position inside that zone (0-100):
 -- C_Map.GetMapInfoAtPosition, then GetWorldPosFromMapPos / GetMapPosFromWorldPos. Nil when the client lacks them.
 local function zone_pos(cmap, px, py)
-    if not (C_Map and C_Map.GetMapInfoAtPosition and C_Map.GetWorldPosFromMapPos and C_Map.GetMapPosFromWorldPos
-        and CreateVector2D and type(cmap) == "number") then return nil end
+    if not (C_Map and C_Map.GetMapInfoAtPosition and type(cmap) == "number") then return nil end
     px, py = WC.Clean(px), WC.Clean(py)
     if type(px) ~= "number" or type(py) ~= "number" then return nil end
     local info = C_Map.GetMapInfoAtPosition(cmap, px, py)
     local zmap = type(info) == "table" and WC.Clean(info.mapID)
     if type(zmap) ~= "number" or zmap == cmap then return nil end
+    if C_Map.GetMapRectOnMap then -- the zone's rectangle on the continent map (0-1): the position inside it
+        local l, r, t, b = C_Map.GetMapRectOnMap(zmap, cmap)
+        l, r, t, b = WC.Clean(l), WC.Clean(r), WC.Clean(t), WC.Clean(b)
+        if type(l) == "number" and type(r) == "number" and type(t) == "number" and type(b) == "number" then
+            local left, right, top, bottom = math.min(l, r), math.max(l, r), math.min(t, b), math.max(t, b)
+            if right > left and bottom > top then
+                local zx, zy = node_xy((px - left) / (right - left), (py - top) / (bottom - top))
+                if zx and zy and zx >= 0 and zx <= 100 and zy >= 0 and zy <= 100 then return zmap, zx, zy end
+            end
+        end
+    end
+    if not (C_Map.GetWorldPosFromMapPos and C_Map.GetMapPosFromWorldPos and CreateVector2D) then return nil end
     local wc, wpos = C_Map.GetWorldPosFromMapPos(cmap, CreateVector2D(px, py))
     if wpos == nil then return nil end
     local zpos = C_Map.GetMapPosFromWorldPos(WC.Clean(wc), wpos, zmap)

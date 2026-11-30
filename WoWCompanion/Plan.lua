@@ -333,7 +333,7 @@ function WC.ParseLiveFields(entry)
     local flights = {}
     for _, f in ipairs(type(entry.flights) == "table" and entry.flights or {}) do
         if type(f) == "table" and type(f.name) == "string" and f.name ~= "" and tonumber(f.map) and tonumber(f.x) and tonumber(f.y) and f.known ~= false then
-            flights[#flights + 1] = { name = plain(f.name), map = tonumber(f.map), x = clamp(tonumber(f.x), 0, 100), y = clamp(tonumber(f.y), 0, 100) }
+            flights[#flights + 1] = { name = plain(f.name), node = type(f.node) == "string" and f.node ~= "" and plain(f.node) or nil, map = tonumber(f.map), x = clamp(tonumber(f.x), 0, 100), y = clamp(tonumber(f.y), 0, 100) }
         end
     end
     local s = entry.start
