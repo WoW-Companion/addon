@@ -1,4 +1,0 @@
-- Grouped map badges show one number with a small "+N" pip, so they no longer overflow.
-- A step that serves two quests shows as one panel row instead of a header and a repeat.
-- Live flight hints read "fly from <place> to <place>", using place names, not flight masters.
-- Flight points now record their zone map and position, so they match flight masters.
