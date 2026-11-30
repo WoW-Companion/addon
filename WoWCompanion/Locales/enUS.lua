@@ -776,6 +776,11 @@ local L = {
     WHATS_NEW_0_6_83_6 = "Hunt tasks are shaded; only the current area shows its numbered task badges.",
     WHATS_NEW_0_6_83_7 = "NOW lists the current area's tasks as a checklist; NEXT and THEN open to their tasks.",
     WHATS_NEW_0_6_83_8 = "New setting \"Plan view: Areas / Steps\"; a plan without areas shows steps.",
+    WHATS_NEW_0_6_84_1 = "The map side panel now lists the same stops as the main panel and the map badges.",
+    WHATS_NEW_0_6_84_2 = "Arriving in a new zone without a reload now uses the plan's later stops there, turn-ins included.",
+    WHATS_NEW_0_6_84_3 = "The plan's exit (\"Then: ...\") shows only in the plan's own zone.",
+    WHATS_NEW_0_6_84_4 = "A hunt that counts for several quests is one row and one badge, with a line per quest.",
+    WHATS_NEW_0_6_84_5 = "The panel never says \"Plan complete\" while a quest-log step or later stop is still open.",
 }
 
 WC.L = setmetatable(L, { __index = function(_, key) return key end })
