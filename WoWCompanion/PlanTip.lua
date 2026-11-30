@@ -182,9 +182,10 @@ function WC.AreaTipLines(area, shift)
                 what = WC.PlanLiveText({ kind = "objective", questID = id, label = t.label }, t.label)
             end
             local text = WC.LevelTag(id) .. name
-            if state == "ready" then text = text .. ": " .. L.AREA_TIP_READY
+            local isReady = state == "ready"
+            if isReady then text = text .. ": " .. L.AREA_TIP_READY
             elseif what ~= "" and what ~= name then text = text .. ": " .. what end
-            local row = { { text = text, color = state == "ready" and GREEN or WC.DifficultyColor(level) } }
+            local row = { { text = text, color = isReady and GREEN or WC.DifficultyColor(level) } }
             if shift and state == "active" then
                 for _, ob in ipairs(WC.QuestObjectives(id) or {}) do
                     row[#row + 1] = { text = INDENT .. ob.text, color = ob.finished and DIM or WHITE }
