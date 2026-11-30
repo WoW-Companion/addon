@@ -1016,7 +1016,7 @@ function WC.DrawAreaPins(m, canvas, w, h, scale, base, setting, where, spot, rad
         badge(b.area, b.x, b.y, size, b.letter, b.current, b.count == 1 and L.AREA_TASKS_ONE or string.format(L.AREA_TASKS, b.count))
     end
     local small = WC.TagDiameter(WC.PinSize(setting, false))
-    for _, t in ipairs(m.tasks) do badge(t, t.x, t.y, small, tostring(t.n), false, nil) end
+    for _, t in ipairs(m.tasks) do badge(t, t.x, t.y, small, tostring(t.n), t.now == true, nil) end
     local pl = m.playerLine
     if pl then
         if not areaAnchor then areaAnchor = CreateFrame("Frame", nil, canvas) areaAnchor:SetSize(1, 1) end

@@ -1217,6 +1217,11 @@ function WC.LiveUpdate(event, a, b)
             WC.PlanScan()
         end)
     end
+    if WC.liveState then WC.liveState.at = -1e9 end -- quest progress: order again now, a turn-in just made ready leads at once
+    if WC.LiveRefresh and WC.PlayerPos then
+        local pm, x, y = WC.PlayerPos()
+        pcall(WC.LiveRefresh, pm, x, y)
+    end
     refresh_panel()
     if WC.RefreshMapPanelSoon then WC.RefreshMapPanelSoon() end
 end
@@ -1500,7 +1505,43 @@ end
 
 -- Where a quest is handed in: the plan's finishers row, else (an older plan) its own turn-in steps, guidance and
 -- here blocks. { { npc, map, x, y, place } } or {}.
-function finisher_spots(p, id)
+-- Questie's runtime data (GPL: its loaded modules are only called, nothing is copied here). The quest's finisher
+-- NPC or object and its spawns on mapID, as { { npc, map, x, y } }; {} when Questie is absent or answers anything
+-- unexpected. Read-only, every access guarded; a hit is remembered, a miss only while Questie itself answered.
+local questie_seen = {}
+local function questie_spots(id, mapID)
+    if not (id and mapID) then return {} end
+    local key = id .. ":" .. mapID
+    if questie_seen[key] then return questie_seen[key] end
+    local ok, spots, answered = pcall(function()
+        local loader = _G.QuestieLoader
+        if type(loader) ~= "table" or type(loader.ImportModule) ~= "function" then return {}, false end
+        local db, zones = loader:ImportModule("QuestieDB"), loader:ImportModule("ZoneDB")
+        if type(db) ~= "table" or type(zones) ~= "table" then return {}, false end
+        local quest = db.GetQuest(id)
+        local fin = type(quest) == "table" and quest.Finisher
+        if type(fin) ~= "table" or not tonumber(fin.Id) then return {}, true end
+        local npc = fin.Type == "object" and db:GetObject(fin.Id) or db:GetNPC(fin.Id)
+        if type(npc) ~= "table" or type(npc.spawns) ~= "table" then return {}, true end
+        local out = {}
+        for area, list in pairs(npc.spawns) do
+            if type(list) == "table" and zones:GetUiMapIdByAreaId(area) == mapID then
+                for _, pt in ipairs(list) do
+                    local x, y = type(pt) == "table" and tonumber(pt[1]), type(pt) == "table" and tonumber(pt[2])
+                    if x and y and x >= 0 and x <= 100 and y >= 0 and y <= 100 then
+                        out[#out + 1] = { npc = type(npc.name) == "string" and npc.name or "", map = mapID, x = x, y = y }
+                    end
+                end
+            end
+        end
+        return out, true
+    end)
+    if not ok then return {} end
+    if #spots > 0 or answered then questie_seen[key] = spots end
+    return spots
+end
+
+function finisher_spots(p, id, mapID)
     local f = p.finishers and p.finishers[id]
     if f then return f.spots, f.quest end
     local spots, name = {}, ""
@@ -1523,6 +1564,7 @@ function finisher_spots(p, id)
             end
         end
     end
+    if #spots == 0 and mapID then spots = questie_spots(id, mapID) end -- an unplanned quest: where Questie says it ends
     return spots, name
 end
 
@@ -1549,7 +1591,7 @@ function WC.LiveTurnIns(mapID, px, py)
     local out = {}
     if not (p and mapID and px) then return out end
     for _, id in ipairs(ready_ids(p)) do
-        local spots, name = finisher_spots(p, id)
+        local spots, name = finisher_spots(p, id, mapID)
         local best, bestD
         for _, sp in ipairs(spots) do
             local d = spot_yards(mapID, px, py, sp)
@@ -2221,6 +2263,21 @@ function WC.AreaTaskSpot(area, task)
     end
 end
 
+-- The ready turn-ins close by (LIVE_TURNIN_YARDS) that the area does not list, as tasks of the area the player stands
+-- in: { kind = "turnin", label, questIDs, x, y, live = true }, nearest first. Nothing when the player is outside the area.
+function WC.AreaLiveTurnIns(area, pm, px, py)
+    local out = {}
+    if not (area and pm == area.map and px and WC.PlanDistance(px, py, area.x, area.y, WC.MapYards(pm)) <= area.radius) then return out end
+    local listed = {}
+    for _, t in ipairs(area.tasks) do for _, id in ipairs(t.questIDs) do listed[id] = true end end
+    for _, t in ipairs(WC.LiveTurnIns(pm, px, py)) do
+        if not listed[t.questID] and t.spot.map == pm and t.yards <= WC.LIVE_TURNIN_YARDS and not WC.QuestHidden(t.questID) then
+            out[#out + 1] = { kind = "turnin", label = string.format(L.HERE_TURNIN, t.quest), questIDs = { t.questID }, x = t.spot.x, y = t.spot.y, live = true }
+        end
+    end
+    return out
+end
+
 -- What the world map draws, pure: { badges (one per pending area on the map), tasks (the current area's open tasks,
 -- numbered 1..n within it), shades (hunt regions), lines (area to area, in route order), playerLine, current }.
 function WC.AreaMapModel(mapID, pm, px, py)
@@ -2245,6 +2302,12 @@ function WC.AreaMapModel(mapID, pm, px, py)
             local x, y = WC.AreaTaskSpot(cur, o.task)
             if cur.map == mapID and x then m.tasks[#m.tasks + 1] = { n = o.n, task = o.task, x = x, y = y } end
         end
+        if cur.map == mapID then -- a ready turn-in close by comes first, drawn as the current badge
+            local live = select(2, pcall(WC.AreaLiveTurnIns, cur, pm, px, py))
+            for k, t in ipairs(type(live) == "table" and live or {}) do
+                table.insert(m.tasks, k, { n = #cur.tasks + k, task = t, x = t.x, y = t.y, now = true })
+            end
+        end
         local prev
         for _, i in ipairs(pending) do
             if i >= ci then
@@ -2267,6 +2330,10 @@ function WC.AreaPanelModel(pm, px, py)
     if cur then
         local tasks = {}
         for i, t in ipairs(cur.tasks) do tasks[#tasks + 1] = { task = t, n = i, state = WC.AreaTaskState(cur, t) } end
+        local live = select(2, pcall(WC.AreaLiveTurnIns, cur, pm, px, py))
+        for k, t in ipairs(type(live) == "table" and live or {}) do
+            table.insert(tasks, k, { task = t, n = #cur.tasks + k, state = "open" })
+        end
         out.now = { area = cur, index = ci, tasks = tasks }
         if pm == cur.map and px then out.now.distance, out.now.dir = WC.PlanDistance(px, py, cur.x, cur.y, WC.MapYards(cur.map)) end
         for _, i in ipairs(pending) do

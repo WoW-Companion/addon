@@ -146,9 +146,14 @@ function WC.UnplannedQuests()
     for id in pairs(unplanned) do add(id) end
     local saved = WC.PlanSaveTime()
     local out = {}
+    local stops = {} -- a ready quest with a known turn-in spot on this map is a stop (NOW or HERE), not an Unplanned line
+    if WC.LiveTurnInSteps then
+        local okSteps, steps = pcall(WC.LiveTurnInSteps)
+        for _, st in ipairs(okSteps and steps or {}) do stops[st.questID] = true end
+    end
     for _, id in ipairs(order) do
         local guided = WC.plan and WC.plan.guidance and WC.plan.guidance[id] -- a guide routes it live: no "Unplanned" line
-        if ids[id] and not in_plan(id) and not guided then
+        if ids[id] and not in_plan(id) and not guided and not stops[id] then
             local st = WC.PlanQuestState(id)
             if st == "active" or st == "ready" then
                 local title = WC.QuestTitle and WC.QuestTitle(id)
