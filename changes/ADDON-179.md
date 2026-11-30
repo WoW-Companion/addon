@@ -1,4 +1,0 @@
-- Plan view: one lettered badge and ring per area, with lines from area to area.
-- Hunt tasks are shaded; only the current area shows its numbered task badges.
-- NOW lists the current area's tasks as a checklist; NEXT and THEN open to their tasks.
-- New setting "Plan view: Areas / Steps"; a plan without areas shows steps.

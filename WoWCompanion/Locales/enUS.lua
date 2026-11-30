@@ -763,6 +763,14 @@ local L = {
     WHATS_NEW_0_6_80_3 = "Saved account-wide, newest per quest, up to 3000 quests; docs/capture-format.md has the layout.",
     WHATS_NEW_0_6_81_1 = "Fixed a Lua error on reload before the plan loaded.",
     WHATS_NEW_0_6_82_1 = "The NOW travel line reads as a sentence: \"Travel to Zone: fly from A to B, then ...\".",
+    WHATS_NEW_0_6_83_1 = "Grouped map badges show one number with a small \"+N\" pip, so they no longer overflow.",
+    WHATS_NEW_0_6_83_2 = "A step that serves two quests shows as one panel row instead of a header and a repeat.",
+    WHATS_NEW_0_6_83_3 = "Live flight hints read \"fly from <place> to <place>\", using place names, not flight masters.",
+    WHATS_NEW_0_6_83_4 = "Flight points now record their zone map and position, so they match flight masters.",
+    WHATS_NEW_0_6_83_5 = "Plan view: one lettered badge and ring per area, with lines from area to area.",
+    WHATS_NEW_0_6_83_6 = "Hunt tasks are shaded; only the current area shows its numbered task badges.",
+    WHATS_NEW_0_6_83_7 = "NOW lists the current area's tasks as a checklist; NEXT and THEN open to their tasks.",
+    WHATS_NEW_0_6_83_8 = "New setting \"Plan view: Areas / Steps\"; a plan without areas shows steps.",
 }
 
 WC.L = setmetatable(L, { __index = function(_, key) return key end })
