@@ -8978,6 +8978,81 @@ cases[#cases + 1] = { "areas: the step view keeps its steps header and rows", fu
     restore()
 end }
 
+local function tip_text(lines)
+    local out = {}
+    for _, l in ipairs(lines) do out[#out + 1] = l.text end
+    return table.concat(out, "\n")
+end
+
+cases[#cases + 1] = { "area tooltip: title, tasks with live counts, ready, shared hunt, travel, shift hint", function()
+    local WC, restore = areas_client()
+    QUESTS[101], QUESTS[102] = "active", "ready"
+    QUESTS[103] = "ready"
+    C_QuestLog.GetTitleForQuestID = function(id) return id == 101 and "Tigers" or id == 102 and "Raptors" or id == 103 and "Clerk" or nil end
+    C_QuestLog.GetQuestObjectives = function(id)
+        return id == 101 and { { text = "Tigers slain: 3/8", numFulfilled = 3, numRequired = 8 } } or {}
+    end
+    local A, B = WC.plan.areas[1], WC.plan.areas[2]
+    local t = tip_text(WC.AreaTipLines(A, false))
+    assert(t:find("A \194\183 North Camp \194\183 2 tasks \194\183 ~12 min", 1, true), t)
+    assert(t:find("start here", 1, true) and t:find("Tigers: Kill 8 tigers (3/8)", 1, true), t)
+    local clerk = { id = "T", name = "Turn", tasks = { { kind = "turnin", label = "Turn in", questIDs = { 103 }, n = 1 } } }
+    assert(tip_text(WC.AreaTipLines(clerk, false)):find("Clerk: ready", 1, true))
+    assert(t:find("Hold Shift for the full guidance", 1, true), t)
+    assert(not tip_text(WC.AreaTipLines(A, true)):find("Hold Shift", 1, true), "no hint with Shift held")
+    assert(tip_text(WC.AreaTipLines(B, false)):find("2 min walk", 1, true))
+    -- a shared hunt lists each quest, the live count on the one in progress
+    local shared = { id = "S", name = "Shared", eta = 4, tasks = { { kind = "hunt", label = "Kill 8 tigers", questIDs = { 101, 102 }, n = 8 } } }
+    local lines = tip_text(WC.AreaTipLines(shared, false))
+    assert(lines:find("Tigers: Kill 8 tigers", 1, true) and lines:find("(3/8)", 1, true), lines)
+    restore()
+end }
+
+cases[#cases + 1] = { "area tooltip: ten task lines, then +N more; Shift lists all", function()
+    local WC, restore = areas_client()
+    local tasks = {}
+    for i = 1, 13 do
+        QUESTS[500 + i] = "active"
+        tasks[i] = { kind = "hunt", label = "Kill " .. i, questIDs = { 500 + i }, n = i }
+    end
+    local area = { id = "Z", name = "Many", tasks = tasks }
+    local lines = WC.AreaTipLines(area, false)
+    -- title, ten tasks, "+3 more", the hint
+    assert(#lines == 13 and lines[12].text == "+3 more", tip_text(lines))
+    assert(#WC.AreaTipLines(area, true) == 14 and not tip_text(WC.AreaTipLines(area, true)):find("more", 1, true))
+    restore()
+end }
+
+cases[#cases + 1] = { "area discs: alpha through SetAlpha, an oversized radius is a ring outline", function()
+    local WC, restore = areas_client()
+    C_Map.GetMapWorldSize = function() return 4000, 4000 end -- a 400-yard area is 100 canvas pixels of 1000
+    local made = {}
+    local realCF = CreateFrame
+    CreateFrame = function(...)
+        local f = realCF(...)
+        local ct = f.CreateTexture
+        f.CreateTexture = function(self, ...) local t = ct(self, ...); made[#made + 1] = t; return t end
+        return f
+    end
+    local canvas = CreateFrame("Frame", nil, UIParent)
+    canvas:SetSize(1000, 500)
+    WorldMapFrame = { GetCanvas = function() return canvas end, GetMapID = function() return 7001 end }
+    WC.plan.areas[3].radius = 5000 -- far past a quarter of the map's width
+    WC.RefreshMapPins()
+    WorldMapFrame = nil
+    CreateFrame = realCF
+    local discs, ring = 0, 0
+    for _, t in ipairs(made) do
+        if t.alpha and t.alpha < 0.3 and t.shown then -- the area layer's discs (badge parts are opaque)
+            assert(#t.vertex == 3, "the colour carries no alpha, SetAlpha does")
+            if t.texture == WC.DISC then discs = discs + 1
+            elseif t.texture:find("RingBorder", 1, true) then ring = ring + 1 end
+        end
+    end
+    assert(discs >= 4 and ring == 1, discs .. " discs, " .. ring .. " rings")
+    restore()
+end }
+
 cases[#cases + 1] = { "areas: a 1.7 plan without areas shows the step view", function()
     local WC, restore = areas_client("noareas")
     assert(WC.plan and WC.plan.areas == nil and not WC.AreaViewOn())
