@@ -7887,6 +7887,42 @@ cases[#cases + 1] = { "panel plan: NOW follows HERE when the plan's NOW is on an
     assert(not (rows[2].text or ""):find("Nothing left", 1, true))
 end }
 
+local function now_groups(playerMap, mapID)
+    local WC = panel_client()
+    QUESTS[20] = "ready"
+    local gm = C_Map
+    C_Map = { GetBestMapForUnit = function() return playerMap end, GetMapWorldSize = gm.GetMapWorldSize,
+        GetPlayerMapPosition = gm.GetPlayerMapPosition }
+    local groups = WC.MapBadgeGroups(mapID, 50, 50)
+    for _, g in ipairs(groups) do g.isNext, g.next = false, nil end -- the plan's own NOW is not on this map
+    return WC, groups
+end
+
+cases[#cases + 1] = { "map: NOW taken from HERE's first row marks that badge, the panel's NOW", function()
+    local WC, groups = now_groups(7002, 7002)
+    local S = WC.PanelSections(7002, 50, 50)
+    assert(S.now and S.now.step.map == 7002 and #groups > 0)
+    WC.MarkPanelNow(groups, 7002)
+    local marked = 0
+    for _, g in ipairs(groups) do
+        if g.isNext then marked = marked + 1 assert(g.next.n == S.now.step.n, "the panel NOW badge") end
+    end
+    assert(marked == 1)
+end }
+
+cases[#cases + 1] = { "map: a group the plan already marked stays the one NOW", function()
+    local WC, groups = now_groups(7002, 7002)
+    groups[#groups].isNext, groups[#groups].next = true, groups[#groups].steps[1]
+    WC.MarkPanelNow(groups, 7002)
+    for i, g in ipairs(groups) do assert((g.isNext == true) == (i == #groups)) end
+end }
+
+cases[#cases + 1] = { "map: NOW on another map marks no badge here", function()
+    local WC, groups = now_groups(7001, 7002) -- the player is on 7001; the map shown is 7002
+    WC.MarkPanelNow(groups, 7002)
+    for _, g in ipairs(groups) do assert(not g.isNext) end
+end }
+
 cases[#cases + 1] = { "panel plan: NOW says nothing left only when HERE and TRIPS are empty; NOW and HERE empty names the first trip's travel", function()
     local WC = panel_client()
     for n = 1, 6 do WC.plan.done[n] = true end

@@ -902,6 +902,30 @@ function WC.DrawZoneChain(canvas, mapID, groups, used, w, h, scale, base, where,
     return true, "arrival", chain
 end
 
+-- The map's next-step highlight goes to the stop the panel shows as NOW. The plan's own next step marks a group in
+-- PinGroups; when none is marked (NOW came from HERE's first row, as when the plan is a save behind) the panel's NOW
+-- step picks the group on this map. NOW on another map marks nothing. Guarded: a failure leaves the groups as they were.
+function WC.MarkPanelNow(groups, mapID)
+    for _, g in ipairs(groups) do if g.isNext then return groups end end
+    if not (WC.plan and WC.PanelSections and WC.PlayerPos and #groups > 0) then return groups end
+    local ok, S = pcall(function()
+        local pm, px, py = WC.PlayerPos()
+        if pm ~= mapID then return nil end
+        return WC.PanelSections(pm, px, py)
+    end)
+    local step = ok and S and S.now and S.now.step
+    if not step or step.unplaced then return groups end
+    for _, g in ipairs(groups) do
+        for _, s in ipairs(g.steps) do
+            if s == step or (s.n ~= nil and s.n == step.n and s.questID == step.questID) then
+                g.next, g.isNext = s, true
+                return groups
+            end
+        end
+    end
+    return groups
+end
+
 -- Redraws the pins and lines for the map the world map is showing.
 -- The badges the map draws for mapID, in order: the plan's shown steps plus live steps and live turn-ins. The panel's
 -- HERE list is built from this same call, so the two always agree.
@@ -1051,6 +1075,7 @@ function WC.RefreshMapPins()
     local setting = WC.db.settings.planSize
     stepPin = {}
     local groups, shown = WC.MapBadgeGroups(mapID)
+    WC.MarkPanelNow(groups, mapID)
     local markers = #groups > 0 and WC.ClientMarkers(mapID) or {}
     local radius = WC.MarkerRadius(WorldMapFrame.GetCanvasScale and WorldMapFrame:GetCanvasScale())
     local base = (canvas.GetFrameLevel and canvas:GetFrameLevel() or 0)
