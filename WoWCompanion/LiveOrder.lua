@@ -5,7 +5,7 @@
 local WC = WoWCompanion
 local L = WC.L
 
-WC.LIVE_TURNIN_YARDS = 250 -- a ready turn-in this close always comes first
+WC.LIVE_TURNIN_YARDS = 150 -- a ready turn-in this close always comes first
 WC.LIVE_ORDER_MOVE = 200 -- the player moved this far: order again
 WC.LIVE_ORDER_SECONDS = 2 -- seconds between two re-orders
 WC.FLIGHT_MIN_YARDS = 1500 -- a hint only for a stop farther than this

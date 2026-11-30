@@ -1982,8 +1982,8 @@ cases[#cases + 1] = { "plan: no other addon's globals or frames are referenced",
     assert(not src:find("GetChildren", 1, true) and not src:find("EnumerateFrames", 1, true))
 end }
 
-cases[#cases + 1] = { "plan: no Questie asset or code is referenced", function()
-    for _, file in ipairs({ "PlanUI.lua", "Plan.lua", "Settings.lua", "WhatsNew.lua", "Locales/enUS.lua" }) do
+cases[#cases + 1] = { "plan: no Questie asset or code is referenced (Plan.lua only calls its loaded data at runtime)", function()
+    for _, file in ipairs({ "PlanUI.lua", "Settings.lua", "WhatsNew.lua", "Locales/enUS.lua" }) do
         local src = assert(io.open("WoWCompanion/" .. file)):read("*a")
         assert(not src:lower():find("questie", 1, true), file)
     end
@@ -8985,6 +8985,104 @@ cases[#cases + 1] = { "shared hunt: two older kill steps on one creature join in
     local rows = side_rows(WC, 100)
     assert(#rows == 1, #rows)
     assert(rows[1].subs[1].text == "Raptor Mastery 3/10 \194\183 Defense of Grom'gol 5/15", rows[1].subs[1].text)
+end }
+
+-- A ready turn-in close by is NOW at once; an unplanned quest's spot comes from Questie's runtime data (stubbed here).
+local function questie_stub(npcs)
+    -- npcs[questID] = { id, name, spawns = { [areaID] = { { x, y } } } }; area 4000 is map 7001
+    local db = {
+        GetQuest = function(id) local n = npcs[id] return n and { Finisher = { Id = n.id, Type = "monster" } } or nil end,
+        GetNPC = function(_, npcID) for _, n in pairs(npcs) do if n.id == npcID then return n end end end,
+    }
+    local zones = { GetUiMapIdByAreaId = function(_, area) return area == 4000 and 7001 or nil end }
+    _G.QuestieLoader = { ImportModule = function(_, name) return name == "QuestieDB" and db or name == "ZoneDB" and zones or nil end }
+end
+local function turnin_log(ids)
+    C_QuestLog.GetNumQuestLogEntries = function() return #ids end
+    C_QuestLog.GetInfo = function(i) return { questID = ids[i], isHeader = false } end
+end
+local function now_quest(WC) local s = WC.PlanNext() return s and s.questID, s end
+
+cases[#cases + 1] = { "ready turn-in: an unplanned complete quest whose finisher is 30 yd away becomes NOW", function()
+    local WC = live_client(70, 39)
+    questie_stub({ [701] = { id = 9001, name = "Grom'gol Clerk", spawns = { [4000] = { { 70, 40 } } } } })
+    QUESTS[701] = "ready"
+    turnin_log({ 701 })
+    WC.LiveUpdate("QUEST_LOG_UPDATE")
+    local id, s = now_quest(WC)
+    assert(id == 701 and s.kind == "turnin", tostring(id))
+    local groups = WC.MapBadgeGroups(7001, 70, 39)
+    assert(groups[1].isNext and groups[1].steps[1].questID == 701, "the map draws it as the current badge")
+    assert(#WC.UnplannedQuests() == 0, "it is a stop now, not an Unplanned line")
+    _G.QuestieLoader = nil
+end }
+
+cases[#cases + 1] = { "ready turn-in: a planned complete quest 100 yd away comes ahead of a kill step", function()
+    local WC = live_client(48, 80)
+    WC.plan.steps[#WC.plan.steps + 1] = { n = 7, kind = "objective", questID = 3, quest = "Quest 3", label = "Kill 3", map = 7001, x = 48, y = 79.5 }
+    QUESTS[2], QUESTS[3] = "ready", "active"
+    turnin_log({ 2, 3 })
+    WC.LiveUpdate("QUEST_LOG_UPDATE")
+    local s = WC.PlanNext()
+    assert(s.kind == "turnin" and s.questID == 2, tostring(s.kind) .. tostring(s.questID))
+end }
+
+cases[#cases + 1] = { "ready turn-in: one 400 yd away joins HERE, not NOW", function()
+    local WC = live_client(70, 39)
+    WC.plan.steps[#WC.plan.steps + 1] = { n = 7, kind = "objective", questID = 3, quest = "Quest 3", label = "Kill 3", map = 7001, x = 70, y = 38.5 }
+    QUESTS[3] = "active"
+    questie_stub({ [702] = { id = 9002, name = "Far Clerk", spawns = { [4000] = { { 70, 52.3 } } } } })
+    QUESTS[702] = "ready"
+    turnin_log({ 702, 3 })
+    WC.LiveUpdate("QUEST_LOG_UPDATE")
+    assert(now_quest(WC) ~= 702, "not NOW")
+    local S = WC.PanelSections(7001, 70, 39)
+    local found = S.now.step.questID == 702
+    for _, stop in ipairs(S.here.stops) do if stop.step.questID == 702 then found = true end end
+    assert(found and S.now.step.questID ~= 702, "a HERE stop")
+    _G.QuestieLoader = nil
+end }
+
+cases[#cases + 1] = { "ready turn-in: without Questie and plan data the row stays Unplanned", function()
+    local WC = live_client(70, 39)
+    _G.QuestieLoader = nil
+    QUESTS[703] = "ready"
+    C_QuestLog.GetTitleForQuestID = function() return "Stray Task" end
+    turnin_log({ 703 })
+    WC.LiveUpdate("QUEST_LOG_UPDATE")
+    Stub.fire(frames, "QUEST_ACCEPTED", 5, 703)
+    assert(now_quest(WC) ~= 703 and #WC.LiveTurnInSteps() == 0)
+    local list = WC.UnplannedQuests()
+    assert(#list == 1 and list[1].id == 703)
+end }
+
+cases[#cases + 1] = { "ready turn-in: a Questie that errors leaves the panel working", function()
+    local WC = live_client(70, 39)
+    _G.QuestieLoader = { ImportModule = function() error("changed API") end }
+    QUESTS[704] = "ready"
+    turnin_log({ 704 })
+    WC.LiveUpdate("QUEST_LOG_UPDATE")
+    assert(now_quest(WC) ~= 704 and #WC.LiveTurnInSteps() == 0)
+    assert(WC.PanelSections(7001, 70, 39))
+    _G.QuestieLoader = { ImportModule = function() return { GetQuest = function() error("boom") end } end }
+    assert(WC.PanelSections(7001, 70, 39) and #WC.LiveTurnInSteps() == 0)
+    _G.QuestieLoader = nil
+end }
+
+cases[#cases + 1] = { "ready turn-in: in the area view it is a task of the area the player is in, drawn as the current badge", function()
+    local WC, restore = areas_client()
+    C_Map.GetPlayerMapPosition = function() return { GetXY = function() return 0.23, 0.22 end } end
+    questie_stub({ [705] = { id = 9005, name = "Area Clerk", spawns = { [4000] = { { 23, 23 } } } } })
+    QUESTS[705] = "ready"
+    turnin_log({ 705 })
+    local pm, px, py = WC.PlayerPos()
+    local m = WC.AreaMapModel(7001, pm, px, py)
+    assert(m.tasks[1].now and m.tasks[1].task.questIDs[1] == 705, "first, as the current badge")
+    local A = WC.AreaPanelModel(pm, px, py)
+    assert(A.now.tasks[1].task.questIDs[1] == 705 and A.now.tasks[1].state == "open")
+    assert(#WC.AreaTaskRows(A.now.tasks, 1) >= 1)
+    _G.QuestieLoader = nil
+    restore()
 end }
 
 local failed = 0
