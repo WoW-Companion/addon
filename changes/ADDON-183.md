@@ -1,3 +1,0 @@
-- A ready turn-in within 150 yd is NOW at once, planned or not, with no save needed.
-- For a quest not in the plan, the turn-in spot comes from quest data the game already loaded.
-- An unplanned ready turn-in farther away on your map joins HERE instead of LATER.
