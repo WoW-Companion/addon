@@ -476,6 +476,8 @@ local function stop_of(group, nums)
     local stop = { label = WC.PinLabel(group.steps), plabel = panel_label(group.steps), text = text, step = s, group = group, x = group.x, y = group.y,
         isNext = group.isNext == true }
     for _, st in ipairs(group.steps) do stop.errand = stop.errand or errand_of(WC.plan, st) end
+    local lines = s.shared and WC.SharedLines(s)
+    if lines then stop.text, stop.subs = lines.title, lines.subs end
     if #items > 1 then
         for _, it in ipairs(items) do
             local st = it.step
@@ -551,6 +553,14 @@ local function exit_into(exit, zone)
     return tail ~= nil and tail:lower() == zone:lower()
 end
 
+-- The plan's exit ("Walk or ride to Arathi Highlands") leaves the plan's own zone: it is shown there and nowhere else.
+-- The plan's zone is where the app drew it from, else its first step's map.
+function WC.ExitShownOn(mapID)
+    local p = WC.plan
+    local own = p and ((p.start and p.start.map) or (p.steps[1] and p.steps[1].map))
+    return own == nil or mapID == nil or mapID == own
+end
+
 -- The sections for the player at mapID, px, py. nil when there is no plan. Pure over live state: call it any time.
 --  now   = { text, label, step, travel = true when it is a promoted trip leg }
 --  here  = { zone, stops = { {label, text, step, yards} }, yards, exit, done }
@@ -586,7 +596,7 @@ function WC.PanelSections(mapID, px, py)
     local function note(step)
         for _, id in ipairs(ids_of(step)) do if (id or 0) > 0 then seen[id] = true end end
     end
-    local S = { here = { zone = zone_name(hereMap), stops = {}, yards = 0, exit = p.exit and p.exit.label or nil, done = false },
+    local S = { here = { zone = zone_name(hereMap), stops = {}, yards = 0, exit = WC.ExitShownOn(hereMap) and p.exit and p.exit.label or nil, done = false },
         trips = {}, later = {}, seen = seen, mapID = hereMap, nums = nums }
 
     -- NOW: the current step with its badge label, distance and direction.
@@ -623,6 +633,7 @@ function WC.PanelSections(mapID, px, py)
         if not cur then return false end
         for _, s in ipairs(g.steps) do
             if s.n == cur.n or (s.questID == cur.questID and s.kind == cur.kind and (cur.questID or 0) > 0) then return true end
+            for _, j in ipairs(s.joined or {}) do if j == cur or j.n == cur.n then return true end end
         end
         return false
     end
@@ -784,7 +795,7 @@ function WC.PanelSections(mapID, px, py)
     end
 
     -- An exit into the zone the player is already in is stale (the plan is a save behind): never shown.
-    local exitHere = exit_into(p.exit, S.here.zone)
+    local exitHere = exit_into(p.exit, S.here.zone) or not WC.ExitShownOn(hereMap)
     if exitHere then S.here.exit = nil end
 
     -- Zone done: the first trip's travel legs become NOW.
@@ -1148,6 +1159,9 @@ function WC.PanelSectionRows(S, mapID, px, py)
         else
             add_quest(rows, { kind = "line", indent = 1, text = stop_text(stop) },
                 (stop.step.questID or 0) > 0 and stop.step.questID or nil, stop.step.quest, stop.step, S.nums)
+            for _, sub in ipairs(stop.subs or {}) do
+                rows[#rows + 1] = { kind = "line", indent = 2, text = sub.text, color = sub.dim and WC.COLORS.dim or nil }
+            end
         end
         chore_rows(rows, stop.group and stop.group.steps or { stop.step }, 2)
         note_rows(rows, S, stop.group and stop.group.steps or { stop.step }, 2)

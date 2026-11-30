@@ -1,0 +1,5 @@
+- The map side panel now lists the same stops as the main panel and the map badges.
+- Arriving in a new zone without a reload now uses the plan's later stops there, turn-ins included.
+- The plan's exit ("Then: ...") shows only in the plan's own zone.
+- A hunt that counts for several quests is one row and one badge, with a line per quest.
+- The panel never says "Plan complete" while a quest-log step or later stop is still open.
