@@ -1,2 +1,3 @@
-- Area rings and hunt shades no longer draw as an opaque white disc, and each area badge has a tooltip
+- Area rings and hunt shades no longer draw as an opaque white disc
+- Each lettered area badge has a tooltip listing its tasks
 - A radius past a quarter of the map's width draws as a ring outline only
