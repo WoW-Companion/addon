@@ -150,3 +150,63 @@ function WC.ShowPlanTip(owner, anchor, group, opts)
     GameTooltip:Show()
     return true
 end
+
+-- The area badge's tooltip: "B . name . N tasks . ~E min", one line per quest of each open task (level tag, name, its
+-- objective with the live count; "ready" when it can be turned in), the travel line, and a Shift hint. Shift lists every
+-- task and every objective; otherwise at most AREA_TIP_MAX task lines, then "+N more".
+local AREA_TIP_MAX = 10
+WC.AREA_TIP_MAX = AREA_TIP_MAX
+
+function WC.AreaTipLines(area, shift)
+    local open = WC.AreaOpenTasks(area, true)
+    local head = area.id .. " \194\183 " .. area.name .. " \194\183 " .. (#open == 1 and L.AREA_TASKS_ONE or string.format(L.AREA_TASKS, #open))
+    if area.eta then head = head .. " \194\183 " .. string.format(L.AREA_TIP_ETA, math.floor(area.eta + 0.5)) end
+    local lines = { { text = head, color = WC.COLORS.gold } }
+    if area.travel then lines[#lines + 1] = { text = area.travel, color = GREY } end
+    local rows = {}
+    for _, o in ipairs(open) do
+        local t = o.task
+        local ids = {}
+        for _, id in ipairs(t.questIDs) do
+            if WC.PlanQuestState(id) ~= "turnedin" and not WC.QuestHidden(id) then ids[#ids + 1] = id end
+        end
+        if #ids == 0 then
+            rows[#rows + 1] = { { text = t.label ~= "" and t.label or t.kind, color = WHITE } } -- an errand names itself
+        end
+        for _, id in ipairs(ids) do
+            local level = WC.PlanQuestLevel and WC.PlanQuestLevel(id)
+            local name = WC.QuestTitle(id) or (t.label ~= "" and t.label) or string.format(L.QUEST_UNKNOWN, id)
+            local state = WC.PlanQuestState(id)
+            local what = t.label
+            if t.kind == "hunt" or t.kind == "objective" or t.kind == "collect" then
+                what = WC.PlanLiveText({ kind = "objective", questID = id, label = t.label }, t.label)
+            end
+            local text = WC.LevelTag(id) .. name
+            local isReady = state == "ready"
+            if isReady then text = text .. ": " .. L.AREA_TIP_READY
+            elseif what ~= "" and what ~= name then text = text .. ": " .. what end
+            local row = { { text = text, color = isReady and GREEN or WC.DifficultyColor(level) } }
+            if shift and state == "active" then
+                for _, ob in ipairs(WC.QuestObjectives(id) or {}) do
+                    row[#row + 1] = { text = INDENT .. ob.text, color = ob.finished and DIM or WHITE }
+                end
+            end
+            rows[#rows + 1] = row
+        end
+    end
+    local shown = shift and #rows or math.min(#rows, AREA_TIP_MAX)
+    for i = 1, shown do
+        for _, l in ipairs(rows[i]) do lines[#lines + 1] = l end
+    end
+    if #rows > shown then lines[#lines + 1] = { text = string.format(L.AREA_TIP_MORE, #rows - shown), color = DIM } end
+    if not shift then lines[#lines + 1] = { text = L.AREA_TIP_SHIFT, color = DIM, small = true } end
+    return lines
+end
+
+function WC.ShowAreaTip(owner, anchor, area)
+    if not WC.BadgeTipsAllowed() then return false end
+    WC.TipOpen(GameTooltip, owner, anchor)
+    for _, line in ipairs(WC.AreaTipLines(area, IsShiftKeyDown and IsShiftKeyDown() or false)) do WC.TipLine(GameTooltip, line.text, line.color) end
+    GameTooltip:Show()
+    return true
+end
