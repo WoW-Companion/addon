@@ -305,6 +305,10 @@ local function pinFor(i, canvas)
     end
     p:SetScript("OnEnter", function(self)
         local g = self.planGroup
+        if not g and self.planArea then
+            WC.ShowAreaTip(self, "ANCHOR_RIGHT", self.planArea)
+            return
+        end
         if not g then return end
         WC.ShowPlanTip(self, "ANCHOR_RIGHT", g)
         WC.HoverEnterBadge(g)
@@ -961,6 +965,8 @@ end
 -- the current area's open tasks numbered 1..n inside it, and the route lines between areas (plus the player to the
 -- current area). Fills `where`, `spot` and `rad` for each area and for the player's line, so the lines join them.
 local areaLayer, areaTex, areaAnchor = nil, {}, nil
+local DISC_MAX = 0.25 -- of the map width: a larger radius draws as a ring outline
+local RING = "Interface\\Common\\RingBorder"
 local HUNT_SHADE, RING_SHADE = { 0.95, 0.4, 0.15 }, { 1, 0.82, 0 }
 function WC.DrawAreaPins(m, canvas, w, h, scale, base, setting, where, spot, rad)
     if not areaLayer then
@@ -968,6 +974,7 @@ function WC.DrawAreaPins(m, canvas, w, h, scale, base, setting, where, spot, rad
         areaLayer:SetAllPoints(canvas)
     end
     if areaLayer.SetFrameLevel then areaLayer:SetFrameLevel(layer_level(base, LINE_LEVEL - 1)) end
+    if areaLayer.SetClipsChildren then areaLayer:SetClipsChildren(true) end -- discs stop at the map canvas, like the pins
     areaLayer:Show()
     for _, t in ipairs(areaTex) do t:Hide() end
     local yardsW = WC.MapYards(m.mapID)
@@ -977,24 +984,27 @@ function WC.DrawAreaPins(m, canvas, w, h, scale, base, setting, where, spot, rad
         local t = areaTex[nt]
         if not t then
             t = areaLayer:CreateTexture(nil, "BACKGROUND")
-            t:SetTexture(DISC)
             areaTex[nt] = t
         end
         local d = math.max(8, 2 * yards / yardsW * w)
+        -- a radius past a quarter of the map's width would cover the zone: an outline ring only
+        t:SetTexture(d / 2 > w * DISC_MAX and RING or DISC)
         t:ClearAllPoints()
         t:SetSize(d, d)
         t:SetPoint("CENTER", areaLayer, "TOPLEFT", x / 100 * w, -y / 100 * h)
-        t:SetVertexColor(c[1], c[2], c[3], alpha)
+        t:SetVertexColor(c[1], c[2], c[3]) -- colour only: the alpha goes through SetAlpha, which the client honours
+        t:SetAlpha(alpha)
         t:Show()
     end
     local ringA = WC.Setting("opacRing")
     for _, s in ipairs(m.shades) do disc(s.x, s.y, s.radius, HUNT_SHADE, 0.28 * ringA) end
     for _, b in ipairs(m.badges) do disc(b.x, b.y, b.radius, RING_SHADE, 0.16 * ringA) end
     local idx = 0
-    local function badge(key, x, y, size, text, isNext, sub)
+    local function badge(key, x, y, size, text, isNext, sub, area)
         idx = idx + 1
         local p = pinFor(idx, canvas)
         p.planGroup = nil
+        p.planArea = area
         local ox, oy = WC.PinOffset(x, y, w, h, scale)
         local a = p.anchor
         a:SetScale(scale)
@@ -1037,7 +1047,7 @@ function WC.DrawAreaPins(m, canvas, w, h, scale, base, setting, where, spot, rad
     end
     for _, b in ipairs(m.badges) do
         local size = WC.PinSize(setting, b.current)
-        badge(b.area, b.x, b.y, size, b.letter, b.current, b.count == 1 and L.AREA_TASKS_ONE or string.format(L.AREA_TASKS, b.count))
+        badge(b.area, b.x, b.y, size, b.letter, b.current, b.count == 1 and L.AREA_TASKS_ONE or string.format(L.AREA_TASKS, b.count), b.area)
     end
     local small = WC.TagDiameter(WC.PinSize(setting, false))
     for _, t in ipairs(m.tasks) do badge(t, t.x, t.y, small, tostring(t.n), t.now == true, nil) end

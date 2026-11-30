@@ -1,0 +1,2 @@
+- Area rings and hunt shades no longer draw as an opaque white disc, and each area badge has a tooltip
+- A radius past a quarter of the map's width draws as a ring outline only
