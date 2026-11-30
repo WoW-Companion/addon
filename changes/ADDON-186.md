@@ -1,3 +1,0 @@
-- The area view now labels NOW/NEXT/THEN with the map letters (NOW · A · name)
-- The map side panel groups tasks under area headers, numbered as on the map
-- The side panel header reads "Area A of 5 · distance", not "Step 7/17"

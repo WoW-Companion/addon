@@ -787,6 +787,16 @@ local L = {
     WHATS_NEW_0_6_84_3 = "The plan's exit (\"Then: ...\") shows only in the plan's own zone.",
     WHATS_NEW_0_6_84_4 = "A hunt that counts for several quests is one row and one badge, with a line per quest.",
     WHATS_NEW_0_6_84_5 = "The panel never says \"Plan complete\" while a quest-log step or later stop is still open.",
+    WHATS_NEW_0_6_85_1 = "A ready turn-in within 150 yd is NOW at once, planned or not, with no save needed.",
+    WHATS_NEW_0_6_85_2 = "An unplanned quest's turn-in spot comes from another quest addon, when one is installed.",
+    WHATS_NEW_0_6_85_3 = "An unplanned ready turn-in farther away on your map joins HERE instead of LATER.",
+    WHATS_NEW_0_6_85_4 = "The yellow line, arrow and next-step ring follow the panel NOW, also when it comes from HERE",
+    WHATS_NEW_0_6_85_5 = "Area rings and hunt shades no longer draw as an opaque white disc",
+    WHATS_NEW_0_6_85_6 = "Each lettered area badge has a tooltip listing its tasks",
+    WHATS_NEW_0_6_85_7 = "A radius past a quarter of the map's width draws as a ring outline only",
+    WHATS_NEW_0_6_85_8 = "The area view now labels NOW/NEXT/THEN with the map letters (NOW · A · name)",
+    WHATS_NEW_0_6_85_9 = "The map side panel groups tasks under area headers, numbered as on the map",
+    WHATS_NEW_0_6_85_10 = "The side panel header reads \"Area A of 5 · distance\", not \"Step 7/17\"",
 }
 
 WC.L = setmetatable(L, { __index = function(_, key) return key end })
