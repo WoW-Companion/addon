@@ -1,0 +1,1 @@
+- The yellow line, arrow and next-step ring follow the panel NOW, also when it comes from HERE
