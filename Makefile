@@ -21,6 +21,6 @@ package:
 clean:
 	rm -rf dist
 
-# Folds changes/*.md into one release: bumps the TOC version (BUMP=minor for a minor), writes the What's new.
+# Folds changes/*.md into one release: bumps the TOC version (BUMP=minor for a minor), writes the What's new. "scripts/release-prep.sh --check" only checks them.
 release-prep:
 	scripts/release-prep.sh

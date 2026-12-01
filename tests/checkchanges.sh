@@ -11,9 +11,9 @@ printf -- '# note\n- Short bullet.\n\n- Another one.\n' > "$d/changes/ADDON-1.md
 run >/dev/null || fail "rejected good bullets"
 long=$(printf 'x%.0s' $(seq 1 141))
 printf -- '- Fine.\n- %s\n' "$long" > "$d/changes/ADDON-2.md"   # "- " plus 141 = 143 characters
-out=$(run) && fail "accepted a 143-character line"
-echo "$out" | grep -q 'changes/ADDON-2.md line 2: 143 chars, max 100; split into bullets' || fail "message: $out"
+out=$(run) || fail "failed on a 143-character line; fragment wording only warns"
+echo "$out" | grep -q 'warning: changes/ADDON-2.md line 2: 143 chars' || fail "no length warning: $out"
 printf -- 'Not a bullet.\n' > "$d/changes/ADDON-2.md"
-out=$(run) && fail "accepted a non-bullet line"
-echo "$out" | grep -q 'changes/ADDON-2.md line 1: not a bullet' || fail "message: $out"
+out=$(run) || fail "failed on a non-bullet line; fragment wording only warns"
+echo "$out" | grep -q 'warning: changes/ADDON-2.md line 1: not a bullet' || fail "no bullet warning: $out"
 echo "checkchanges: ok"
