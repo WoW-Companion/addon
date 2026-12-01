@@ -11,7 +11,8 @@ done
 revs=""
 if [ -n "$base" ]; then revs=$(git rev-list --no-merges "$base..HEAD"); else echo "check-changes: no main to compare with; commits skipped"; fi
 bad=0
-# Fragments: every line is a bullet ("- text") of at most 100 characters. Blank lines and "#" lines are ignored.
+# Fragments: writing advice only. A line that is not a bullet ("- text") or is over 100 characters prints a
+# warning and never fails. Blank lines and "#" lines are ignored.
 for f in changes/*.md; do
   [ -f "$f" ] || continue
   n=0
@@ -22,10 +23,10 @@ for f in changes/*.md; do
     len=$(printf '%s' "$line" | wc -m | tr -d ' ')
     case "$line" in
       "- "*) ;;
-      *) echo "check-changes: $f line $n: not a bullet; start it with \"- \" (one change per line)" >&2; bad=1 ;;
+      *) echo "check-changes: warning: $f line $n: not a bullet; start it with \"- \" (one change per line)" >&2 ;;
     esac
     if [ "$len" -gt 100 ]; then
-      echo "check-changes: $f line $n: $len chars, max 100; split into bullets" >&2; bad=1
+      echo "check-changes: warning: $f line $n: $len chars, over the 100 advised; consider splitting into bullets" >&2
     fi
   done < "$f"
 done

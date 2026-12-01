@@ -11,7 +11,6 @@ local function exists(path)
     return f ~= nil
 end
 
-local versions = {}
 for _, dir in ipairs(FOLDERS) do
     local toc = dir .. "/" .. dir .. ".toc"
     local f = io.open(toc)
@@ -27,14 +26,13 @@ for _, dir in ipairs(FOLDERS) do
         if not tonumber(meta.Interface) then fail(toc .. ": no numeric ## Interface") end
         if not meta.Title or meta.Title == "" then fail(toc .. ": no ## Title") end
         if not meta.Version then fail(toc .. ": no ## Version") end
-        versions[meta.Version or "?"] = true
         if #files == 0 then fail(toc .. ": lists no files") end
         for _, file in ipairs(files) do
             if not exists(dir .. "/" .. file:gsub("\\", "/")) then fail(toc .. ": lists missing file " .. file) end
         end
     end
 end
-if next(versions, next(versions)) then fail("the TOCs disagree on ## Version") end
+-- The TOCs agreeing on ## Version is release-prep's business (scripts/release-prep.sh --check), not a branch check.
 
 local zip = arg and arg[1]
 if zip then
