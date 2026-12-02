@@ -8766,6 +8766,75 @@ cases[#cases + 1] = { "errands: a rank errand is dismissed when the skill's max 
     assert(num_rows(WC) == 2, table.concat(panel_lines(WC), "\n"))
 end }
 
+local function skinning_plan()
+    return trainer_plan("Train Skinning (Artisan) with Thuwd")
+end
+local function skinning_lines_new(max)
+    C_SkillInfo = {
+        GetNumSkillLines = function() return 2 end,
+        GetSkillLineInfo = function(i)
+            if i == 1 then return { skillName = "Professions", isHeader = true } end
+            return { skillName = "Skinning", isHeader = false, skillRank = 200, maxSkillRank = max }
+        end,
+    }
+end
+
+cases[#cases + 1] = { "errands: C_SkillInfo alone clears a rank errand when the max rank rises", function()
+    GetNumSkillLines, GetSkillLineInfo = nil, nil
+    skinning_lines_new(225)
+    local WC = skinning_plan()
+    WC.ReadSkillRanks()
+    assert(not WC.StepDismissed(WC.plan.steps[3]) and num_rows(WC) == 3)
+    skinning_lines_new(300)
+    Stub.fire(frames, "LEARNED_SPELL_IN_SKILL_LINE")
+    assert(WC.StepDismissed(WC.plan.steps[3]))
+    WC.Refresh()
+    assert(num_rows(WC) == 2, table.concat(panel_lines(WC), "\n"))
+    C_SkillInfo = nil
+end }
+
+cases[#cases + 1] = { "errands: the legacy skill API alone clears a rank errand when the max rank rises", function()
+    C_SkillInfo = nil
+    local function legacy(max)
+        GetNumSkillLines = function() return 2 end
+        GetSkillLineInfo = function(i)
+            if i == 1 then return "Professions", true end
+            return "Skinning", false, true, 200, 0, 0, max
+        end
+    end
+    legacy(225)
+    local WC = skinning_plan()
+    WC.ReadSkillRanks()
+    assert(not WC.StepDismissed(WC.plan.steps[3]))
+    legacy(300)
+    Stub.fire(frames, "SPELLS_CHANGED")
+    assert(WC.StepDismissed(WC.plan.steps[3]))
+end }
+
+cases[#cases + 1] = { "errands: a used trainer service naming the tier clears a rank errand with no skill-line change", function()
+    C_SkillInfo = nil
+    GetNumSkillLines, GetSkillLineInfo = nil, nil
+    local WC = skinning_plan()
+    seen_trainer({ { name = "Skinning", rank = "Artisan", state = "available", skill = "Skinning", id = 10768 } })
+    Stub.fire(frames, "TRAINER_SHOW")
+    assert(not WC.StepDismissed(WC.plan.steps[3]))
+    seen_trainer({ { name = "Skinning", rank = "Journeyman", state = "used", skill = "Skinning", id = 10767 } })
+    Stub.fire(frames, "TRAINER_UPDATE")
+    assert(not WC.StepDismissed(WC.plan.steps[3]), "a lower tier does not count")
+    seen_trainer({ { name = "Skinning", rank = "Artisan", state = "used", skill = "Skinning", id = 10768 } })
+    Stub.fire(frames, "TRAINER_UPDATE")
+    assert(WC.StepDismissed(WC.plan.steps[3]))
+end }
+
+cases[#cases + 1] = { "errands: with no skill API at all nothing errors and the rank errand stays", function()
+    C_SkillInfo = nil
+    GetNumSkillLines, GetSkillLineInfo = nil, nil
+    local WC = skinning_plan()
+    assert(pcall(WC.ReadSkillRanks) and WC.ReadSkillRanks() == false)
+    Stub.fire(frames, "SPELLS_CHANGED")
+    assert(not WC.StepDismissed(WC.plan.steps[3]))
+end }
+
 cases[#cases + 1] = { "errands: a learn errand is dismissed when the trainer service turns used", function()
     local WC = trainer_plan("Train Leatherworking (Cured Heavy Hide) with Tarn")
     seen_trainer({ { name = "Cured Heavy Hide", state = "available", skill = "Leatherworking", id = 3818 } })
