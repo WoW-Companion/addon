@@ -164,25 +164,28 @@ end
 -- a trainer's services (TRAINER_SHOW / TRAINER_UPDATE: "used" is learned, none "available" is a class trainer cleared)
 -- and the recipe lists (TRADE_SKILL_UPDATE / CRAFT_UPDATE). Nothing here reads chat or calls a protected function.
 local RANK_MAX = { apprentice = 75, journeyman = 150, expert = 225, artisan = 300, master = 375 }
-WC.errandState = { skills = nil, recipes = {}, class = nil }
+WC.errandState = { skills = nil, recipes = {}, class = nil, tiers = {} }
 
 local function lower(v) return type(v) == "string" and v:lower() or nil end
 local function trim(v) return (v:gsub("^%s+", ""):gsub("%s+$", "")) end
 
--- Reads every skill line's max rank. True when a max rank rose (a line new after the first read counts).
+-- Reads every skill line's max rank through WC.ReadSkillLines (C_SkillInfo first, the legacy globals second).
+-- True when a max rank rose (a line new after the first read counts).
 function WC.ReadSkillRanks()
     local st = WC.errandState
-    if not (GetNumSkillLines and GetSkillLineInfo) then return false end
+    if not WC.ReadSkillLines then return false end
+    local lines = WC.ReadSkillLines()
+    if type(lines) ~= "table" or #lines == 0 then return false end
     local first, seen, changed = st.skills == nil, {}, false
     st.skills = st.skills or {}
-    for i = 1, tonumber(GetNumSkillLines()) or 0 do
-        local name, header, _, _, _, _, max = GetSkillLineInfo(i)
-        name = lower(WC.Clean and WC.Clean(name) or name)
-        if name and not header and tonumber(max) then
+    for _, l in ipairs(lines) do
+        local name = lower(WC.Clean and WC.Clean(l.name) or l.name)
+        local max = tonumber(l.max)
+        if name and not l.header and max then
             seen[name] = true
-            if st.skills[name] ~= tonumber(max) then
-                if not first and (st.skills[name] or 0) < tonumber(max) then changed = true end
-                st.skills[name] = tonumber(max)
+            if st.skills[name] ~= max then
+                if not first and (st.skills[name] or 0) < max then changed = true end
+                st.skills[name] = max
             end
         end
     end
@@ -195,10 +198,10 @@ function WC.ReadTrainerWindow()
     if not (GetNumTrainerServices and GetTrainerServiceInfo) then return nil end
     local rec = { offers = {}, at = time and time() or 0 }
     for i = 1, math.min(tonumber(GetNumTrainerServices()) or 0, WC.SEEN_OFFER_CAP or 200) do
-        local name, _, state = WC.SeenClassifyService(GetTrainerServiceInfo(i))
+        local name, rank, state = WC.SeenClassifyService(GetTrainerServiceInfo(i))
         if name then
             local skill = GetTrainerServiceSkillReq and GetTrainerServiceSkillReq(i)
-            rec.offers[#rec.offers + 1] = { name = name, state = state, skill = type(skill) == "string" and skill ~= "" and skill or nil }
+            rec.offers[#rec.offers + 1] = { name = name, rank = rank, state = state, skill = type(skill) == "string" and skill ~= "" and skill or nil }
         end
     end
     return #rec.offers > 0 and rec or nil
@@ -224,6 +227,17 @@ function WC.NoteTrainerWindow(rec)
     for _, o in ipairs(rec.offers) do
         local n = lower(o.name)
         if n and o.state == "used" and not st.recipes[n] then st.recipes[n] = true changed = true end
+        -- a profession service named for the profession whose rank text names the tier ("Skinning", "Artisan")
+        local r = n and o.state == "used" and lower(o.rank)
+        if r then
+            for tier in pairs(RANK_MAX) do
+                if r:find(tier, 1, true) and not (st.tiers[n] and st.tiers[n][tier]) then
+                    st.tiers[n] = st.tiers[n] or {}
+                    st.tiers[n][tier] = true
+                    changed = true
+                end
+            end
+        end
     end
     local clear = class_clear(rec.offers)
     if clear ~= nil and (not st.class or st.class.clear ~= clear) then st.class = { clear = clear, at = rec.at } changed = true end
@@ -298,6 +312,10 @@ function WC.ErrandDone(step)
             for name, max in pairs(st.skills or {}) do
                 if label:find(name, 1, true) and max >= rank then return true end
             end
+            local tier = trim(paren)
+            for name, t in pairs(st.tiers) do
+                if t[tier] and label:find(name, 1, true) then return true end
+            end
             return false
         end
         return recipe_known(trim(paren))
@@ -333,15 +351,19 @@ local function redraw()
 end
 
 local errandFrame = CreateFrame("Frame")
-for _, e in ipairs({ "SKILL_LINES_CHANGED", "TRAINER_SHOW", "TRAINER_UPDATE", "TRADE_SKILL_UPDATE", "CRAFT_UPDATE" }) do
+for _, e in ipairs({ "SKILL_LINES_CHANGED", "LEARNED_SPELL_IN_SKILL_LINE", "LEARNED_SPELL_IN_TAB", "SPELLS_CHANGED",
+    "TRAINER_SHOW", "TRAINER_UPDATE", "TRADE_SKILL_UPDATE", "CRAFT_UPDATE" }) do
     pcall(errandFrame.RegisterEvent, errandFrame, e) -- a client without an event just skips it
 end
 errandFrame:SetScript("OnEvent", function(_, event)
     if not WC.plan then return end
     local ok, changed = pcall(function()
-        if event == "SKILL_LINES_CHANGED" then return WC.ReadSkillRanks() end
-        if event == "TRAINER_SHOW" or event == "TRAINER_UPDATE" then return WC.NoteTrainerWindow(WC.ReadTrainerWindow()) end
-        return WC.ReadRecipeLists()
+        if event == "TRAINER_SHOW" or event == "TRAINER_UPDATE" then
+            local a = WC.NoteTrainerWindow(WC.ReadTrainerWindow())
+            return WC.ReadSkillRanks() or a
+        end
+        if event == "TRADE_SKILL_UPDATE" or event == "CRAFT_UPDATE" then return WC.ReadRecipeLists() end
+        return WC.ReadSkillRanks()
     end)
     if ok and changed then pcall(redraw) end
 end)

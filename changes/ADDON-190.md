@@ -1,0 +1,1 @@
+- Training errands now clear when you learn the rank, also on the Forever client.
