@@ -1,0 +1,4 @@
+- The area view uses the plan's own trip-zone areas, letters and names.
+- A ready turn-in is no longer hidden for being above your level.
+- Area tasks are labelled A1, A2 on the map, panel and side panel.
+- The current area badge glows at the next-badge size, not as a white circle.

@@ -105,7 +105,7 @@ end
 -- panel's NOW / NEXT / THEN come from) as groups { area, letter, count, rows }, in route order. A row is the step view's row
 -- with `n` the task's number in its area, as the map shows it. mapID limits the groups to areas on that map (nil: all).
 function WC.AreaSideModel(mapID, pm, px, py)
-    local A = WC.AreaPanelModel(pm, px, py)
+    local A = WC.AreaPanelModel(pm, px, py, mapID)
     if not A then return nil end
     local list = {}
     if A.now then list[1] = { area = A.now.area, tasks = A.now.tasks, current = true } end
@@ -124,7 +124,7 @@ function WC.AreaSideModel(mapID, pm, px, py)
                     if not done then grp.count = grp.count + 1 end
                     local first = not done and not grp.hasNext
                     if first then grp.hasNext = true end
-                    grp.rows[#grp.rows + 1] = { n = t.n, kind = task.kind, title = label, done = done, unready = t.state == "waiting",
+                    grp.rows[#grp.rows + 1] = { n = a.id .. t.n, kind = task.kind, title = label, done = done, unready = t.state == "waiting",
                         isNext = grp.current == true and first,
                         step = { n = a.id .. ":" .. t.n, kind = task.kind, questID = task.questIDs[1] or 0, quest = label, label = label,
                             map = a.map, x = x or a.x, y = y or a.y, area = a.id } }

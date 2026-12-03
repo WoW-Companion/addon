@@ -1030,7 +1030,11 @@ function WC.DrawAreaPins(m, canvas, w, h, scale, base, setting, where, spot, rad
         p.num:SetText(text)
         p.mark:SetText("")
         p.notchBg:Hide()
-        p.glow:SetShown(isNext)
+        -- the current badge's glow: a step badge's next glow (the badge is already nextGrow big), the next-ring colour
+        local gd = size * 1.7
+        p.glow:SetSize(gd, gd)
+        p.glow:SetVertexColor(rc[1], rc[2], rc[3], WC.Setting("glowOpacity"))
+        p.glow:SetShown(isNext == true and area ~= nil)
         if p.pulse then p.pulse:Stop() end
         if not p.sub then
             p.sub = p:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -1050,7 +1054,7 @@ function WC.DrawAreaPins(m, canvas, w, h, scale, base, setting, where, spot, rad
         badge(b.area, b.x, b.y, size, b.letter, b.current, b.count == 1 and L.AREA_TASKS_ONE or string.format(L.AREA_TASKS, b.count), b.area)
     end
     local small = WC.TagDiameter(WC.PinSize(setting, false))
-    for _, t in ipairs(m.tasks) do badge(t, t.x, t.y, small, tostring(t.n), t.now == true, nil) end
+    for _, t in ipairs(m.tasks) do badge(t, t.x, t.y, small, t.label or tostring(t.n), t.now == true, nil) end
     local pl = m.playerLine
     if pl then
         if not areaAnchor then areaAnchor = CreateFrame("Frame", nil, canvas) areaAnchor:SetSize(1, 1) end
@@ -1090,7 +1094,7 @@ function WC.RefreshMapPins()
     local radius = WC.MarkerRadius(WorldMapFrame.GetCanvasScale and WorldMapFrame:GetCanvasScale())
     local base = (canvas.GetFrameLevel and canvas:GetFrameLevel() or 0)
     local where, spot, rad = {}, {}, {} -- step.n -> the pin's anchor, its canvas spot and badge radius
-    local am = WC.AreaViewOn() and WC.AreaMapModel(mapID, WC.PlayerPos())
+    local am = WC.AreaViewOn(mapID) and WC.AreaMapModel(mapID, WC.PlayerPos())
     if am and #am.badges == 0 and #groups > 0 then am = nil end -- no area on this map: its steps (later stops) draw as badges
     if am then
         groups = {}
