@@ -797,6 +797,11 @@ local L = {
     WHATS_NEW_0_6_85_8 = "The area view now labels NOW/NEXT/THEN with the map letters (NOW · A · name)",
     WHATS_NEW_0_6_85_9 = "The map side panel groups tasks under area headers, numbered as on the map",
     WHATS_NEW_0_6_85_10 = "The side panel header reads \"Area A of 5 · distance\", not \"Step 7/17\"",
+    WHATS_NEW_0_6_86_1 = "Training errands now clear when you learn the rank, also on the Forever client.",
+    WHATS_NEW_0_6_86_2 = "The area view uses the plan's own trip-zone areas, letters and names.",
+    WHATS_NEW_0_6_86_3 = "A ready turn-in is no longer hidden for being above your level.",
+    WHATS_NEW_0_6_86_4 = "Area tasks are labelled A1, A2 on the map, panel and side panel.",
+    WHATS_NEW_0_6_86_5 = "The current area badge glows at the next-badge size, not as a white circle.",
 }
 
 WC.L = setmetatable(L, { __index = function(_, key) return key end })
