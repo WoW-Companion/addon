@@ -8942,7 +8942,7 @@ cases[#cases + 1] = { "areas: only the current area's tasks are numbered", funct
     WC.RefreshMapPins()
     local nums = {}
     for _, f in ipairs(frames) do
-        if f.num and f.shown and f.num.text and f.num.text:match("^%d+$") then nums[#nums + 1] = f.num.text end
+        if f.num and f.shown and f.num.text and f.num.text:match("^A%d+$") then nums[#nums + 1] = f.num.text end
     end
     assert(#nums == 4, table.concat(nums, ","))
     WorldMapFrame = nil
@@ -8961,7 +8961,7 @@ cases[#cases + 1] = { "areas: finishing area A's tasks moves NOW to B, ticks fol
     local joined = {}
     for _, r in ipairs(rows) do joined[#joined + 1] = r.text or r.title or "" end
     local all = table.concat(joined, "\n")
-    assert(all:find("[x] 1. Pick up Tigers", 1, true) and all:find("[ ] 2+3. ", 1, true), all)
+    assert(all:find("[x] A1. Pick up Tigers", 1, true) and all:find("[ ] A2+A3. ", 1, true), all)
     assert(all:find("NEXT \194\183 B \194\183 The Hills \194\183 2 min walk \194\183 1 task", 1, true), all)
     assert(all:find("THEN \194\183 C \194\183 Troll Camp", 1, true), all)
     QUESTS[101], QUESTS[102] = "turnedin", "turnedin"
@@ -9024,10 +9024,12 @@ cases[#cases + 1] = { "areas: the current area's task numbers agree on the panel
     local map = WC.AreaMapModel(7001, pm, px, py)
     local side = WC.AreaSideModel(7001, pm, px, py).groups[1]
     local mapNums, sideNums, panelNums = {}, {}, {}
-    for _, t in ipairs(map.tasks) do mapNums[#mapNums + 1] = t.n end
+    for _, t in ipairs(map.tasks) do mapNums[#mapNums + 1] = t.label end
     for _, r in ipairs(side.rows) do sideNums[#sideNums + 1] = r.n end
-    for _, t in ipairs(S.areas.now.tasks) do panelNums[#panelNums + 1] = t.n end
-    assert(table.concat(mapNums, ",") == "1,2,3,4" and table.concat(sideNums, ",") == "1,2,3,4" and table.concat(panelNums, ",") == "1,2,3,4",
+    for _, r in ipairs(WC.AreaTaskRows(S.areas.now.tasks, 1, "A")) do -- a shared line reads "A2+A3"
+        for l in r.text:match("^%[.%] ([%w+]+)%."):gmatch("A%d+") do panelNums[#panelNums + 1] = l end
+    end
+    assert(table.concat(mapNums, ",") == "A1,A2,A3,A4" and table.concat(sideNums, ",") == "A1,A2,A3,A4" and table.concat(panelNums, ",") == "A1,A2,A3,A4",
         table.concat(mapNums, ",") .. " " .. table.concat(sideNums, ",") .. " " .. table.concat(panelNums, ","))
     local only = WC.AreaSideModel(7002, pm, px, py)
     assert(#only.groups == 0, "This map lists only the areas on that map")
@@ -9314,8 +9316,97 @@ cases[#cases + 1] = { "ready turn-in: in the area view it is a task of the area 
     assert(m.tasks[1].now and m.tasks[1].task.questIDs[1] == 705, "first, as the current badge")
     local A = WC.AreaPanelModel(pm, px, py)
     assert(A.now.tasks[1].task.questIDs[1] == 705 and A.now.tasks[1].state == "open")
-    assert(#WC.AreaTaskRows(A.now.tasks, 1) >= 1)
+    assert(#WC.AreaTaskRows(A.now.tasks, 1, "A") >= 1)
     _G.QuestieLoader = nil
+    restore()
+end }
+
+-- ADDON-191: the plan's own trip-zone areas, ready turn-ins, A1 labels and the current badge's glow.
+local function trip_client(level)
+    local WC = plan_client("tripareas")
+    local realMap, realLevel = C_Map, UnitLevel
+    C_Map = { GetBestMapForUnit = function() return 7002 end, GetMapWorldSize = function() return 1000, 1000 end,
+        GetPlayerMapPosition = function() return { GetXY = function() return 0.9, 0.1 end } end }
+    UnitLevel = function() return level or 36 end
+    QUESTS[402] = "ready"
+    QUESTS[401], QUESTS[404], QUESTS[403] = "active", "active", "ready"
+    return WC, function() C_Map, UnitLevel = realMap, realLevel end
+end
+
+cases[#cases + 1] = { "trip areas: zones[map].areas drive the badges, the panel and the side panel with the plan's letters", function()
+    local WC, restore = trip_client()
+    local pm, px, py = WC.PlayerPos()
+    assert(WC.AreaViewOn(7002) and #WC.AreasFor(7002) == 3 and WC.AreasFor(7001)[1].name == "North Camp")
+    local badges = {}
+    for _, b in ipairs(WC.AreaMapModel(7002, pm, px, py).badges) do badges[#badges + 1] = b.letter .. b.area.name end
+    assert(table.concat(badges, "|") == "ASkonk|BBoulderfist west|FTor'gan", table.concat(badges, "|"))
+    local S = WC.PanelSections(7002, px, py)
+    assert(S.areas.now.area.name == "Skonk" and S.areas.total == 3 and S.areas.upcoming[2].area.id == "F")
+    local side = {}
+    for _, g in ipairs(WC.AreaSideModel(7002, pm, px, py).groups) do side[#side + 1] = g.letter .. g.area.name end
+    assert(table.concat(side, "|") == table.concat(badges, "|"), table.concat(side, "|"))
+    restore()
+end }
+
+cases[#cases + 1] = { "trip areas: a complete level-40 quest's turn-in shows for a level-36 player", function()
+    local WC, restore = trip_client(36)
+    local pm, px, py = WC.PlayerPos()
+    assert(WC.QuestOutOfReach(402), "the level reach alone would drop it")
+    local A = WC.AreaPanelModel(pm, px, py)
+    assert(A.now.area.id == "A" and A.now.tasks[1].state == "open", "ready turn-in is open, not skipped")
+    assert(#WC.AreaMapModel(7002, pm, px, py).tasks == 1)
+    QUESTS[402] = "active" -- not complete: out of reach work stays hidden
+    assert(WC.AreaPanelModel(pm, px, py).now.area.id ~= "A")
+    restore()
+end }
+
+cases[#cases + 1] = { "trip areas: task labels read A1..An on the map, the panel and the side panel", function()
+    local WC, restore = trip_client()
+    local pm, px, py = WC.PlayerPos()
+    px, py = 30, 60 -- standing in B
+    local map = WC.AreaMapModel(7002, pm, px, py)
+    local cur = WC.AreaCurrent(pm, px, py)
+    assert(cur.id == "B")
+    local mapL, panelL, sideL = {}, {}, {}
+    for _, t in ipairs(map.tasks) do mapL[#mapL + 1] = t.label end
+    local A = WC.AreaPanelModel(pm, px, py)
+    for _, r in ipairs(WC.AreaTaskRows(A.now.tasks, 1, "B")) do panelL[#panelL + 1] = r.text:match("^%[.%] (B%d%+B%d)") or r.text:match("^%[.%] (B%d)") end
+    for _, r in ipairs(WC.AreaSideModel(7002, pm, px, py).groups[1].rows) do sideL[#sideL + 1] = r.n end
+    assert(table.concat(mapL, ",") == "B1,B2" and table.concat(sideL, ",") == "B1,B2" and table.concat(panelL, ",") == "B1+B2",
+        table.concat(mapL, ",") .. " " .. table.concat(sideL, ",") .. " " .. table.concat(panelL, ","))
+    restore()
+end }
+
+cases[#cases + 1] = { "trip areas: the current badge glows with the next glow's size and colour, others do not", function()
+    local WC, restore = trip_client()
+    local made = {}
+    local realCF = CreateFrame
+    CreateFrame = function(...)
+        local f = realCF(...)
+        local ct = f.CreateTexture
+        f.CreateTexture = function(self, ...) local t = ct(self, ...); made[#made + 1] = t; return t end
+        return f
+    end
+    local canvas = CreateFrame("Frame", nil, UIParent)
+    canvas:SetSize(1000, 500)
+    WorldMapFrame = { GetCanvas = function() return canvas end, GetMapID = function() return 7002 end }
+    WC.RefreshMapPins()
+    WorldMapFrame = nil
+    CreateFrame = realCF
+    local size = WC.PinSize(WC.db.settings.planSize, true)
+    local nc, shown = WC.Setting("nextRingColor"), 0
+    for _, f in ipairs(frames) do
+        if f.glow and f.num and f.num.text and f.num.text:match("^%a$") then
+            if f.num.text == "A" then
+                assert(f.glow.shown and f.glow.w == size * 1.7, "current: next-glow size")
+                assert(f.glow.vertex[1] == nc[1] and f.glow.vertex[3] == nc[3] and f.glow.vertex[4] == WC.Setting("glowOpacity"), "next-ring colour")
+                shown = shown + 1
+            elseif f.shown then
+                assert(not f.glow.shown, "no glow on " .. f.num.text)
+            end
+        end
+    end
+    assert(shown == 1, "the current area's badge was found")
     restore()
 end }
 

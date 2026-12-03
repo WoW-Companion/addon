@@ -869,7 +869,7 @@ function WC.PanelSections(mapID, px, py)
         for _, id in ipairs(ids_of(st)) do reach_later(tonumber(id), st.level, st.quest) end
     end
     for _, q in ipairs(p.find or {}) do reach_later(q.questID, q.level, q.quest) end
-    if p.areas and WC.AreaViewOn() then -- the area view (Plan.lua 1.8): NOW, NEXT and THEN by area
+    if WC.AreaViewOn() then -- the area view (Plan.lua 1.8): NOW, NEXT and THEN by area
         local pm, ax, ay = mapID, px, py
         if not pm and WC.PlayerPos then pm, ax, ay = WC.PlayerPos() end
         S.areas = guarded(WC.AreaPanelModel, nil, pm, ax, ay)
@@ -1089,7 +1089,7 @@ function WC.AreaNowText(A)
 end
 
 -- One checklist row per task; neighbouring hunts that fit share a line. Ticks follow the live quest state.
-function WC.AreaTaskRows(tasks, indent)
+function WC.AreaTaskRows(tasks, indent, letter)
     local out, i = {}, 1
     local function label(t)
         local text = t.task.label ~= "" and t.task.label or (t.task.questIDs[1] and WC.QuestTitle(t.task.questIDs[1])) or ""
@@ -1099,10 +1099,10 @@ function WC.AreaTaskRows(tasks, indent)
     while i <= #tasks do
         local t = tasks[i]
         if t.state ~= "skip" then
-            local nums, text, done = tostring(t.n), label(t), t.state == "done"
+            local nums, text, done = letter .. t.n, label(t), t.state == "done"
             local nxt = tasks[i + 1]
             if hunt(t) and hunt(nxt) and nxt.state ~= "skip" and #text + #label(nxt) + 3 <= AREA_LINE_FIT then
-                nums, text, done = nums .. "+" .. nxt.n, text .. " + " .. label(nxt), done and nxt.state == "done"
+                nums, text, done = nums .. "+" .. letter .. nxt.n, text .. " + " .. label(nxt), done and nxt.state == "done"
                 i = i + 1
             end
             local ready = t.task.kind == "turnin" and t.state == "open" and t.task.questIDs[1] and WC.PlanQuestState(t.task.questIDs[1]) == "ready"
@@ -1119,7 +1119,7 @@ local function area_rows(S)
     local rows = {}
     if A.now then
         rows[#rows + 1] = header("panel_now", WC.AreaNowText(A))
-        for _, r in ipairs(WC.AreaTaskRows(A.now.tasks, 1)) do rows[#rows + 1] = r end
+        for _, r in ipairs(WC.AreaTaskRows(A.now.tasks, 1, A.now.area.id)) do rows[#rows + 1] = r end
         for k, u in ipairs(A.upcoming) do
             local key = "area" .. u.area.id
             local open = WC.view.areaOpen and WC.view.areaOpen[key] == true
@@ -1131,7 +1131,7 @@ local function area_rows(S)
                     if WC.Refresh then WC.Refresh() end
                 end }
             if open then
-                for _, r in ipairs(WC.AreaTaskRows(u.tasks, 1)) do rows[#rows + 1] = r end
+                for _, r in ipairs(WC.AreaTaskRows(u.tasks, 1, u.area.id)) do rows[#rows + 1] = r end
             end
         end
     else
@@ -1280,7 +1280,7 @@ function WC.PanelPeekLines(S)
     local out = {}
     if S and S.areas and S.areas.now then
         out[1] = WC.AreaNowText(S.areas)
-        for _, r in ipairs(WC.AreaTaskRows(S.areas.now.tasks, 1)) do
+        for _, r in ipairs(WC.AreaTaskRows(S.areas.now.tasks, 1, S.areas.now.area.id)) do
             if #out < 3 then out[#out + 1] = r.text end
         end
         return out
