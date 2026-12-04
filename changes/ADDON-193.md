@@ -1,3 +1,0 @@
-- Area tasks show live counts per objective, read from the quest log.
-- A finished quest's part of a combined hunt is ticked off; the row leads with what is left.
-- The panel, map side panel and area tooltip share the same live text.

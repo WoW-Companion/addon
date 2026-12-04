@@ -1,2 +1,0 @@
-- Remembers the ground you walk on in each zone, as a coarse map of 1% cells, for route planning.
-- Not recorded on a flight, in a vehicle, when dead or in an instance. Read-only; nothing is sent.

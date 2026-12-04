@@ -802,6 +802,14 @@ local L = {
     WHATS_NEW_0_6_86_3 = "A ready turn-in is no longer hidden for being above your level.",
     WHATS_NEW_0_6_86_4 = "Area tasks are labelled A1, A2 on the map, panel and side panel.",
     WHATS_NEW_0_6_86_5 = "The current area badge glows at the next-badge size, not as a white circle.",
+    WHATS_NEW_0_6_87_1 = "Area tasks show live counts per objective, read from the quest log.",
+    WHATS_NEW_0_6_87_2 = "A finished quest's part of a combined hunt is ticked off; the row leads with what is left.",
+    WHATS_NEW_0_6_87_3 = "The panel, map side panel and area tooltip share the same live text.",
+    WHATS_NEW_0_6_87_4 = "Area and task badges, rings and route lines move to the work that is left as parts finish.",
+    WHATS_NEW_0_6_87_5 = "With one open step in an area, its badge sits on that step; the yellow line follows.",
+    WHATS_NEW_0_6_87_6 = "Area letters and order never change.",
+    WHATS_NEW_0_6_87_7 = "Remembers the ground you walk on in each zone, as a coarse map of 1% cells, for route planning.",
+    WHATS_NEW_0_6_87_8 = "Not recorded on a flight, in a vehicle, when dead or in an instance. Read-only; nothing is sent.",
 }
 
 WC.L = setmetatable(L, { __index = function(_, key) return key end })
