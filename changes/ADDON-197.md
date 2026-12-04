@@ -1,3 +1,0 @@
-- A quest picked up since the last save joins the route at once, placed from the game's quest map.
-- It joins the nearest area, or forms a new lettered one; its rows carry a small live mark.
-- The header reads "following your quest log (adapted live)" once every logged quest is placed.
