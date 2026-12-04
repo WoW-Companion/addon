@@ -106,3 +106,21 @@ GetNumQuestRewards, GetQuestItemInfo, GetQuestItemLink, GetRewardMoney, GetRewar
 GetNumQuestLogChoices, GetNumQuestLogRewards, GetQuestLogChoiceInfo, GetQuestLogRewardInfo, GetQuestLogItemLink,
 GetQuestLogRewardMoney, GetQuestLogRewardXP for a logged quest by id; C_QuestLog.GetQuestLogMajorFactionReputationRewards
 for reputation where the client has it.
+
+## Walked trail (`WoWCompanionDB.trails`)
+
+Account-wide, so alts help. Records which 1% cells of each zone map the player has stood in on foot or mounted, so
+the app can prefer ground that is passable over a straight line across mountains. Needs "keep observed" on.
+
+```lua
+trails[<uiMapID>] = { v = 1, cells = { [y * 100 + x] = true, ... } }
+```
+
+- A cell is the player's map position with x and y (0-100) each floored to a whole percent; both are 0-99, so the key
+  `y * 100 + x` runs 0-9999 (cell x = 37, y = 43 is key 4337; decode with `x = key % 100`, `y = floor(key / 100)`).
+- The position is sampled about once a second. When two samples are under 4% apart, the cells the line between them
+  crosses are marked too, so a slow sampling does not leave gaps.
+- Nothing is marked on a taxi, in a vehicle, when dead or a ghost, or inside an instance. A move of 4% or more between two
+  samples (a teleport or a ride) marks only the new cell. A boat or zeppelin ride is not told apart from walking.
+- At most 10,000 cells per map (the whole map); past the cap nothing more is added.
+- Only `v` and `cells` are saved. About 18 bytes per cell in the saved file: about 179 KB for a full map of 10,000 cells.
