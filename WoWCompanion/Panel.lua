@@ -705,6 +705,8 @@ function WC.Refresh()
     if meta and WC.PlanBehind() and (not WC.PlanLacksLive or WC.PlanLacksLive()) then -- only when a live quest is in no section
         advice = advice .. L.PLAN_BEHIND
         if WC.lagDismissed then f.title:SetText(f.title:GetText() .. L.PLAN_BEHIND_MARK) end
+    elseif meta and WC.PlanAdapted and WC.PlanAdapted() then -- every logged quest is placed: the plan follows the log
+        advice = advice .. L.PLAN_ADAPTED
     end
     if meta and WC.PlanRerouted and WC.PlayerPos and WC.PlanRerouted(WC.PlayerPos()) then advice = advice .. L.PLAN_REROUTED end
     f.header:SetText(WC.SafeText(advice))

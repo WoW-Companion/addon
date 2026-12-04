@@ -57,6 +57,7 @@ end
 local function in_plan(id)
     local p = WC.plan
     if not p then return false end
+    if p.adapted and p.adapted[id] then return true end -- placed live from the quest log
     for _, s in ipairs(p.steps or {}) do
         if s.questID == id then return true end
         for _, q in ipairs(s.questIDs or {}) do if q == id then return true end end

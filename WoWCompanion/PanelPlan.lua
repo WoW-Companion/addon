@@ -149,6 +149,9 @@ local function out_of_reach(id, level, elite)
 end
 function WC.QuestOutOfReach(id)
     local e = plan_entry(id)
+    if e == nil and WC.plan and WC.plan.adapted and WC.plan.adapted[id] then -- placed live: the log's own level and tags
+        return out_of_reach(id, WC.QuestLevel and WC.QuestLevel(id) or nil, nil)
+    end
     return e ~= nil and out_of_reach(id, e.level, e.elite)
 end
 
@@ -1314,6 +1317,7 @@ function WC.PlanLacksLive()
     for _, k in ipairs(p.parked or {}) do add(k.questID) end
     for id in pairs(p.guidance or {}) do add(id) end
     for id in pairs(p.finishers or {}) do add(id) end
+    for id in pairs(p.adapted or {}) do add(id) end
     for _, it in ipairs(p.later or {}) do add(it.questID) end
     for i = 1, (q.GetNumQuestLogEntries()) or 0 do
         local info = q.GetInfo(i)

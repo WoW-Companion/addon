@@ -610,6 +610,7 @@ function WC.PlanInit()
     WC.PlanScan()
     WC.PlanUnlockCheck(true)
     WC.PlanLiveRefresh()
+    if WC.AdaptPlan then WC.AdaptPlan() end -- quests picked up since the plan's save join the route now
 end
 
 -- True for a turn-in whose quest is in the log but not complete yet: it is not a place to go.
@@ -1218,6 +1219,10 @@ function WC.LiveUpdate(event, a, b)
             WC.PlanScan()
         end)
     end
+    if WC.AdaptSoon and (event == "QUEST_ACCEPTED" or event == "QUEST_LOG_UPDATE" or event == "QUEST_REMOVED"
+        or event == "QUEST_TURNED_IN" or event == "PLAYER_LEVEL_UP") then
+        WC.AdaptSoon()
+    end
     if WC.liveState then WC.liveState.at = -1e9 end -- quest progress: order again now, a turn-in just made ready leads at once
     if WC.LiveRefresh and WC.PlayerPos then
         local pm, x, y = WC.PlayerPos()
@@ -1568,6 +1573,8 @@ function finisher_spots(p, id, mapID)
     if #spots == 0 and mapID then spots = questie_spots(id, mapID) end -- an unplanned quest: where Questie says it ends
     return spots, name
 end
+
+WC.FinisherSpots = finisher_spots -- the live adaptation asks it where a quest is handed in
 
 -- Yards from the player to a spot: on the same map straight, on another map of the same continent through world
 -- positions; nil when the two cannot be compared.
@@ -2302,7 +2309,7 @@ end
 local AREA_TEXT_ROOM = 90
 -- The row text of an area task: what is left first, finished parts after, dimmed; dropped when short of room.
 -- A task with no parts to read (an errand, a turn-in) keeps its label.
-function WC.AreaTaskText(task)
+local function area_task_text(task)
     local label = task.label or ""
     if not (task.kind == "hunt" or task.kind == "objective" or task.kind == "collect") or #(task.questIDs or {}) == 0 or label == "" then
         return label
@@ -2320,6 +2327,12 @@ function WC.AreaTaskText(task)
         local tail = text .. " \194\183 |cff8c8c8c" .. table.concat(done, "; ") .. " (done)|r"
         if #text + #table.concat(done, "; ") + 5 <= AREA_TEXT_ROOM then text = tail end
     end
+    return text
+end
+
+function WC.AreaTaskText(task)
+    local text = area_task_text(task)
+    if task.liveAdded and text ~= "" then text = text .. L.AREA_LIVE_MARK end
     return text
 end
 
