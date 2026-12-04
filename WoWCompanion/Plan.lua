@@ -2229,6 +2229,100 @@ function WC.AreaTaskState(area, task)
     return "open"
 end
 
+-- The parts of a hunt task as { text, quest, done }: one per objective, from the label's "; " parts, each with
+-- its live count from the quest log. A part is done when its quest is ready or turned in, or its count is met.
+-- A part no quest's objectives account for loses its count: a count the log cannot confirm is never shown.
+local function part_key(s)
+    s = s:lower():gsub("%s*%(?%d+/%d+%)?", ""):gsub("^%s*%a+:%s+", ""):gsub("[:%s]+$", "")
+    s = s:gsub("^(%a+)%s+", function(w)
+        if w == "kill" or w == "slay" or w == "collect" or w == "gather" or w == "obtain" or w == "find" then return "" end
+    end)
+    s = s:gsub("%s+(%a+)$", function(w)
+        if w == "slain" or w == "killed" or w == "collected" or w == "gathered" then return "" end
+    end)
+    return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+function WC.AreaTaskParts(task)
+    local label, ids = task.label or "", task.questIDs or {}
+    local prefix, body = label:match("^(%u%l+: )(.*)$")
+    if not prefix then prefix, body = "", label end
+    local texts = {}
+    for part in (body .. ";"):gmatch("%s*(.-)%s*;") do
+        if part ~= "" then texts[#texts + 1] = part end
+    end
+    local objs = {}
+    for _, id in ipairs(ids) do
+        local st = WC.PlanQuestState(id)
+        local list = (st == "active" or st == "ready") and WC.QuestObjectives(id) or nil
+        objs[id] = { state = st, list = list }
+    end
+    local out = {}
+    for i, text in ipairs(texts) do
+        local key, hit, hitQuest = part_key(text), nil, nil
+        for _, id in ipairs(ids) do
+            for _, o in ipairs(objs[id].list or {}) do
+                local ok = part_key(o.text)
+                if key ~= "" and ok ~= "" and (key:find(ok, 1, true) or ok:find(key, 1, true)) then hit, hitQuest = o, id break end
+            end
+            if hit then break end
+        end
+        if not hit and #ids == 1 and #texts == 1 and objs[ids[1]].list and #objs[ids[1]].list == 1 then
+            hit, hitQuest = objs[ids[1]].list[1], ids[1]
+        end
+        local stripped = text:gsub("%s*%(%d+/%d+%)", ""):gsub("%s*%d+/%d+", "")
+        local part = { text = text, quest = hitQuest, done = false }
+        if hit then
+            local st = objs[hitQuest].state
+            part.done = st == "ready" or hit.finished or (hit.have and hit.need and hit.have >= hit.need) or false
+            if hit.have and hit.need then
+                local count = hit.have .. "/" .. hit.need
+                if text:find("%d+/%d+") then part.text = text:gsub("%d+/%d+", count, 1)
+                elseif hit.need > 1 then part.text = text .. " (" .. count .. ")" end
+            end
+        else
+            part.text = stripped
+            local live, n = 0, 0
+            for _, id in ipairs(ids) do
+                n = n + 1
+                if objs[id].state == "turnedin" then live = live + 1 end
+            end
+            if n == 1 and live == 1 then part.done = true end
+        end
+        out[#out + 1] = part
+    end
+    if #ids > 0 then
+        local all = true
+        for _, id in ipairs(ids) do if objs[id].state ~= "ready" and objs[id].state ~= "turnedin" then all = false end end
+        if all then for _, p in ipairs(out) do p.done = true end end
+    end
+    return out, prefix
+end
+
+local AREA_TEXT_ROOM = 90
+-- The row text of an area task: what is left first, finished parts after, dimmed; dropped when short of room.
+-- A task with no parts to read (an errand, a turn-in) keeps its label.
+function WC.AreaTaskText(task)
+    local label = task.label or ""
+    if not (task.kind == "hunt" or task.kind == "objective" or task.kind == "collect") or #(task.questIDs or {}) == 0 or label == "" then
+        return label
+    end
+    local parts, prefix = WC.AreaTaskParts(task)
+    if #parts == 0 then return label end
+    local open, done = {}, {}
+    for _, p in ipairs(parts) do
+        local t = p.text
+        if p.done then done[#done + 1] = (t:gsub("%s*%(%d+/%d+%)", ""):gsub("%s*%d+/%d+", "")) else open[#open + 1] = t end
+    end
+    if #open == 0 then return prefix .. table.concat(done, "; ") end
+    local text = prefix .. table.concat(open, "; ")
+    if #done > 0 then
+        local tail = text .. " \194\183 |cff8c8c8c" .. table.concat(done, "; ") .. " (done)|r"
+        if #text + #table.concat(done, "; ") + 5 <= AREA_TEXT_ROOM then text = tail end
+    end
+    return text
+end
+
 -- The tasks of an area still to do ("open" ones, and "waiting" turn-ins when withWaiting), each with its number in the area.
 function WC.AreaOpenTasks(area, withWaiting)
     local out = {}
