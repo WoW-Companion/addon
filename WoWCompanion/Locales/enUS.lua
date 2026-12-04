@@ -814,6 +814,9 @@ local L = {
     WHATS_NEW_0_6_87_6 = "Area letters and order never change.",
     WHATS_NEW_0_6_87_7 = "Remembers the ground you walk on in each zone, as a coarse map of 1% cells, for route planning.",
     WHATS_NEW_0_6_87_8 = "Not recorded on a flight, in a vehicle, when dead or in an instance. Read-only; nothing is sent.",
+    WHATS_NEW_0_6_88_1 = "A quest picked up since the last save joins the route at once, placed from the game's quest map.",
+    WHATS_NEW_0_6_88_2 = "It joins the nearest area, or forms a new lettered one; its rows carry a small live mark.",
+    WHATS_NEW_0_6_88_3 = "The header reads \"following your quest log (adapted live)\" once every logged quest is placed.",
 }
 
 WC.L = setmetatable(L, { __index = function(_, key) return key end })
