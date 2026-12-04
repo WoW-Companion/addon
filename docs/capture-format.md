@@ -123,4 +123,4 @@ trails[<uiMapID>] = { v = 1, cells = { [y * 100 + x] = true, ... } }
 - Nothing is marked on a taxi, in a vehicle, when dead or a ghost, or inside an instance. A move of 4% or more between two
   samples (a teleport or a ride) marks only the new cell. A boat or zeppelin ride is not told apart from walking.
 - At most 10,000 cells per map (the whole map); past the cap nothing more is added.
-- Only `v` and `cells` are saved. Roughly 20 bytes per cell in the saved file, so about 200 KB for one full map.
+- Only `v` and `cells` are saved. About 18 bytes per cell in the saved file: about 179 KB for a full map of 10,000 cells.
