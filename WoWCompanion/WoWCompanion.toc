@@ -14,6 +14,7 @@ Settings.lua
 Options.lua
 Tracker.lua
 Plan.lua
+LiveAdapt.lua
 LiveOrder.lua
 Observed.lua
 Seen.lua

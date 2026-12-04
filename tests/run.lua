@@ -9383,6 +9383,97 @@ cases[#cases + 1] = { "areas: badges, rings and lines recentre on the open steps
     restore()
 end }
 
+-- Live adaptation: quests in the log that the plan does not know, placed from a stubbed client's quest map data.
+local function adapt_client(logged, poi)
+    local WC, restore = areas_client("areas5")
+    local log = {}
+    for id in pairs(logged) do log[#log + 1] = id end
+    table.sort(log)
+    C_QuestLog.GetNumQuestLogEntries = function() return #log end
+    C_QuestLog.GetInfo = function(i) return { questID = log[i], isHeader = false } end
+    C_QuestLog.GetQuestsOnMap = function()
+        local out = {}
+        for id, p in pairs(poi) do out[#out + 1] = { questID = id, x = p[1] / 100, y = p[2] / 100 } end
+        return out
+    end
+    for id, st in pairs(logged) do QUESTS[id] = st end
+    table.insert(WC.plan.areas[3].tasks, { kind = "hunt", label = "Kill more trolls", questIDs = { 302 }, n = 4, x = 71.0, y = 31.0 })
+    return WC, restore
+end
+
+local function adapt_task(WC, id)
+    for _, a in ipairs(WC.plan.areas) do
+        for i, t in ipairs(a.tasks) do
+            if t.liveAdded and t.questIDs[1] == id then return a, i, t end
+        end
+    end
+end
+
+cases[#cases + 1] = { "live adapt: a new quest whose spot lies inside area C becomes task C3 with live counts", function()
+    local WC, restore = adapt_client({ [9001] = "active" }, { [9001] = { 72.0, 31.0 } })
+    C_QuestLog.GetQuestObjectives = function() return { { text = "Troll scout slain: 2/6", numFulfilled = 2, numRequired = 6 } } end
+    assert(WC.AdaptPlan() == 1)
+    local a, i, t = adapt_task(WC, 9001)
+    assert(a and a.id == "C" and i == 3 and #WC.plan.areas == 5, "joins C as its third task")
+    local text = WC.AreaTaskText(t)
+    assert(text:find("2/6", 1, true) and text:find("(live)", 1, true), text)
+    assert(WC.PlanAdapted() and not WC.PlanLacksLive(), "the plan now holds the quest")
+    restore()
+end }
+
+cases[#cases + 1] = { "live adapt: a far quest forms area F where it adds the least walking, and its turn-in joins it", function()
+    local WC, restore = adapt_client({ [9002] = "active" }, { [9002] = { 85.0, 55.0 } })
+    C_Map.GetMapWorldSize = function() return 5000, 5000 end -- big enough that no area is within twice its radius
+    questie_stub({ [9002] = { id = 8002, name = "Boss", spawns = { [4000] = { { 86.0, 54.0 } } } } })
+    assert(WC.AdaptPlan() == 1)
+    local a, i, t = adapt_task(WC, 9002)
+    assert(a and a.id == "F" and a.liveAdded and #WC.plan.areas == 6 and a.name:find("^Area "), a and a.name)
+    local at
+    for k, x in ipairs(WC.plan.areas) do if x == a then at = k end end
+    assert(at == 5, "between D (80,80) and E (90,10) is cheaper than the ends: " .. tostring(at))
+    assert(#a.tasks == 2 and a.tasks[2].kind == "turnin" and a.tasks[2].label:find("Turn in", 1, true), "the turn-in joins the finisher's area")
+    assert(WC.PlanAdapted())
+    _G.QuestieLoader = nil
+    restore()
+end }
+
+cases[#cases + 1] = { "live adapt: no quest map data and no runtime data leaves the quest unplaced", function()
+    local WC, restore = adapt_client({ [9003] = "active" }, {})
+    assert(WC.AdaptPlan() == 0 and #WC.plan.areas == 5 and not adapt_task(WC, 9003) and not WC.PlanAdapted())
+    assert(WC.PlanLacksLive(), "it stays unplanned: under LATER")
+    restore()
+end }
+
+cases[#cases + 1] = { "live adapt: an elite quest stays parked, a ready turn-in is never dropped", function()
+    local WC, restore = adapt_client({ [9004] = "active", [9005] = "ready" }, { [9004] = { 72.0, 31.0 }, [9005] = { 72.0, 31.0 } })
+    WC.db.settings.planElite = false
+    C_QuestLog.GetQuestTagInfo = function(id) return { isElite = id == 9004 or id == 9005 } end
+    questie_stub({ [9005] = { id = 8005, name = "Boss", spawns = { [4000] = { { 20.0, 21.0 } } } } })
+    assert(WC.AdaptPlan() == 1 and not adapt_task(WC, 9004), "the elite quest is not placed")
+    local a = adapt_task(WC, 9005)
+    assert(a and a.id == "A", "the ready elite turn-in joins A")
+    C_QuestLog.GetQuestTagInfo = nil
+    _G.QuestieLoader = nil
+    restore()
+end }
+
+cases[#cases + 1] = { "live adapt: a quest event recomputes, at most once a second", function()
+    local WC, restore = adapt_client({}, { [9006] = { 72.0, 31.0 } })
+    local clock = 100
+    GetTime = function() return clock end
+    assert(WC.AdaptSoon() == true)
+    QUESTS[9006] = "active"
+    C_QuestLog.GetNumQuestLogEntries = function() return 1 end
+    C_QuestLog.GetInfo = function() return { questID = 9006, isHeader = false } end
+    Stub.fire(frames, "QUEST_ACCEPTED", 1, 9006)
+    assert(not adapt_task(WC, 9006), "inside the second: waits")
+    clock = 101.5
+    Stub.fire(frames, "QUEST_LOG_UPDATE")
+    assert(adapt_task(WC, 9006) and #WC.plan.areas == 5)
+    GetTime = nil
+    restore()
+end }
+
 cases[#cases + 1] = { "ready turn-in: in the area view it is a task of the area the player is in, drawn as the current badge", function()
     local WC, restore = areas_client()
     C_Map.GetPlayerMapPosition = function() return { GetXY = function() return 0.23, 0.22 end } end
