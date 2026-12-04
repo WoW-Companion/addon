@@ -687,3 +687,76 @@ frame:SetScript("OnEvent", function(_, event, a, ...)
         pcall(WC.SeenCast, a, ...)
     end
 end)
+
+-- The walked trail: a coarse record of which 1% cells of each zone map the player has stood in on foot or
+-- mounted (WoWCompanionDB.trails, format: docs/capture-format.md), so the app can prefer ground that is passable.
+-- The position is read about once a second through WC.PlayerPos; nothing is sent and no event is added.
+WC.TRAIL_CAP = 10000      -- cells kept per map; past it nothing more is added
+local TRAIL_EVERY = 1     -- seconds between samples
+local TRAIL_STEP = 0.25   -- percent between points marked along a walked segment
+local TRAIL_JUMP = 4      -- percent: a bigger move in one sample is a teleport or a ride, not a walk
+local trailLast           -- { map, x, y } of the previous sample on foot
+local trailCount = setmetatable({}, { __mode = "k" }) -- trail table -> cells in it (never saved)
+
+local function trail_busy()
+    if UnitOnTaxi and WC.Clean(UnitOnTaxi("player")) then return true end
+    if UnitInVehicle and WC.Clean(UnitInVehicle("player")) then return true end
+    if UnitIsDeadOrGhost and WC.Clean(UnitIsDeadOrGhost("player")) then return true end
+    if IsInInstance then
+        local inside, kind = IsInInstance()
+        inside, kind = WC.Clean(inside), WC.Clean(kind)
+        if inside or (kind and kind ~= "none") then return true end
+    end
+    return false
+end
+
+local function trail_mark(t, x, y)
+    if x < 0 or y < 0 or x >= 100 or y >= 100 then return end
+    local key = math.floor(y) * 100 + math.floor(x)
+    if t.cells[key] or trailCount[t] >= WC.TRAIL_CAP then return end
+    t.cells[key] = true
+    trailCount[t] = trailCount[t] + 1
+end
+
+-- Marks the cells under the player's position, and those crossed since the last sample when it was close by.
+function WC.TrailSample()
+    if not on() then return end
+    if trail_busy() then trailLast = nil return end
+    if not WC.PlayerPos then return end
+    local map, x, y = WC.PlayerPos()
+    map, x, y = WC.Clean(map), WC.Clean(x), WC.Clean(y)
+    if type(map) ~= "number" or type(x) ~= "number" or type(y) ~= "number" then trailLast = nil return end
+    local all = WC.db.trails
+    if type(all) ~= "table" then all = {}; WC.db.trails = all end
+    local t = all[map]
+    if type(t) ~= "table" or type(t.cells) ~= "table" then t = { v = 1, cells = {} }; all[map] = t end
+    if not trailCount[t] then -- counted once per session
+        local n = 0
+        for _ in pairs(t.cells) do n = n + 1 end
+        trailCount[t] = n
+    end
+    local last = trailLast
+    local px, py = x, y
+    if last and last.map == map then
+        local dx, dy = x - last.x, y - last.y
+        local d = math.sqrt(dx * dx + dy * dy)
+        if d <= TRAIL_JUMP then
+            local steps = math.ceil(d / TRAIL_STEP)
+            for i = 0, steps - 1 do trail_mark(t, last.x + dx * i / steps, last.y + dy * i / steps) end
+        end
+    end
+    trail_mark(t, px, py)
+    trailLast = { map = map, x = x, y = y }
+end
+
+local function trail_tick()
+    pcall(WC.TrailSample)
+    C_Timer.After(TRAIL_EVERY, trail_tick)
+end
+
+local trailStarted = false
+function WC.TrailStart()
+    if trailStarted or not (C_Timer and C_Timer.After) then return end
+    trailStarted = true
+    C_Timer.After(TRAIL_EVERY, trail_tick)
+end

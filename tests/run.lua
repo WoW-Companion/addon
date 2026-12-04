@@ -9488,6 +9488,93 @@ cases[#cases + 1] = { "trip areas: the current badge glows with the next glow's 
     restore()
 end }
 
+-- The walked trail (Seen.lua): positions come from a stubbed client.
+local function trail_client(pos)
+    local WC = seen_client()
+    C_Map = { GetBestMapForUnit = function() return pos.map or 1443 end,
+        GetPlayerMapPosition = function() return { GetXY = function() return pos.x / 100, pos.y / 100 end } end }
+    UnitOnTaxi, UnitInVehicle, UnitIsDeadOrGhost = function() return false end, function() return false end, function() return false end
+    IsInInstance = function() return false, "none" end
+    return WC
+end
+
+local function trail_keys(map)
+    local out = {}
+    for k in pairs(WoWCompanionDB.trails[map].cells) do out[#out + 1] = k end
+    table.sort(out)
+    return out
+end
+
+cases[#cases + 1] = { "trail: walking marks every 1% cell crossed", function()
+    local pos = { x = 10.2, y = 20.7 }
+    local WC = trail_client(pos)
+    WC.TrailSample()
+    pos.x, pos.y = 12.9, 20.1
+    WC.TrailSample()
+    local t = WoWCompanionDB.trails[1443]
+    assert(t.v == 1 and t.n == nil)
+    local k = trail_keys(1443)
+    assert(#k == 3 and k[1] == 2010 and k[2] == 2011 and k[3] == 2012, "cells (10,20) (11,20) (12,20)")
+end }
+
+cases[#cases + 1] = { "trail: taxi, vehicle, dead and instance positions are not marked", function()
+    local pos = { x = 30.5, y = 40.5 }
+    local WC = trail_client(pos)
+    UnitOnTaxi = function() return true end
+    WC.TrailSample()
+    UnitOnTaxi = function() return false end
+    UnitIsDeadOrGhost = function() return true end
+    WC.TrailSample()
+    UnitIsDeadOrGhost = function() return false end
+    IsInInstance = function() return true, "party" end
+    WC.TrailSample()
+    assert(WoWCompanionDB.trails == nil, "nothing marked")
+    IsInInstance = function() return false, "none" end
+    WC.TrailSample()
+    assert(WoWCompanionDB.trails[1443].cells[4030] == true)
+    pos.x, pos.y = 31.5, 40.5 -- a gap after a ride is not bridged
+    UnitOnTaxi = function() return true end
+    WC.TrailSample()
+    UnitOnTaxi = function() return false end
+    pos.x, pos.y = 33.5, 40.5
+    WC.TrailSample()
+    local k = trail_keys(1443)
+    assert(#k == 2 and k[2] == 4033, "only the cell after the ride is added")
+end }
+
+cases[#cases + 1] = { "trail: a map keeps at most the cap and a teleport is not bridged", function()
+    local pos = { x = 1.5, y = 1.5 }
+    local WC = trail_client(pos)
+    WC.TRAIL_CAP = 3
+    for i = 1, 6 do pos.x = i * 10 + 0.5; WC.TrailSample() end
+    local n = 0
+    for _ in pairs(WoWCompanionDB.trails[1443].cells) do n = n + 1 end
+    assert(n == 3, "capped at 3, got " .. n)
+    pos.map = 1444 -- another map has its own allowance
+    WC.TrailSample()
+    assert(WoWCompanionDB.trails[1444].cells[106] == nil and WoWCompanionDB.trails[1444].cells[6 * 10 + 0] == nil)
+    assert(next(WoWCompanionDB.trails[1444].cells) ~= nil)
+end }
+
+cases[#cases + 1] = { "trail: the saved table survives a reload and keeps counting", function()
+    local pos = { x = 5.5, y = 6.5 }
+    local WC = trail_client(pos)
+    WC.TrailSample()
+    local saved = { trails = { [1443] = { v = 1, cells = {} } } }
+    for k, v in pairs(WoWCompanionDB.trails[1443].cells) do saved.trails[1443].cells[k] = v end
+    assert(saved.trails[1443].cells[605] == true)
+    local keys = 0
+    for k in pairs(WoWCompanionDB.trails[1443]) do keys = keys + 1; assert(k == "v" or k == "cells") end
+    assert(keys == 2, "only v and cells are saved")
+    fresh_client(saved)
+    WC = WoWCompanion
+    C_Map = { GetBestMapForUnit = function() return 1443 end,
+        GetPlayerMapPosition = function() return { GetXY = function() return 0.075, 0.065 end } end }
+    WC.TrailSample()
+    local k = trail_keys(1443)
+    assert(#k == 2 and k[1] == 605 and k[2] == 607, "old cell kept, new one added")
+end }
+
 local failed = 0
 for _, c in ipairs(cases) do
     local ok, err = pcall(c[2])

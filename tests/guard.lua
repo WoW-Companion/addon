@@ -59,7 +59,7 @@ for name in ([[
 -- the spell a cast was, and the skill ranks. None is protected, none buys, learns, loots or acts.
 local seen_allowed = {}
 for name in ([[
-    UnitGUID UnitExists UnitReaction
+    UnitGUID UnitExists UnitReaction UnitOnTaxi UnitInVehicle UnitIsDeadOrGhost IsInInstance
     GetNumTrainerServices GetTrainerServiceInfo GetTrainerServiceCost GetTrainerServiceSkillReq GetTrainerServiceItemLink
     GetTrainerServiceLevelReq
     GetMerchantNumItems GetMerchantItemInfo GetMerchantItemLink
