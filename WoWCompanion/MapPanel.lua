@@ -119,7 +119,8 @@ function WC.AreaSideModel(mapID, pm, px, py)
                 if t.state ~= "skip" then
                     local task = t.task
                     local x, y = WC.AreaTaskSpot(a, task)
-                    local label = task.label ~= "" and task.label or (task.questIDs[1] and WC.QuestTitle(task.questIDs[1])) or ""
+                    local label = WC.AreaTaskText(task)
+                    if label == "" then label = task.questIDs[1] and WC.QuestTitle(task.questIDs[1]) or "" end
                     local done = t.state == "done"
                     if not done then grp.count = grp.count + 1 end
                     local first = not done and not grp.hasNext

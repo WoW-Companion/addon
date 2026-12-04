@@ -179,7 +179,11 @@ function WC.AreaTipLines(area, shift)
             local state = WC.PlanQuestState(id)
             local what = t.label
             if t.kind == "hunt" or t.kind == "objective" or t.kind == "collect" then
-                what = WC.PlanLiveText({ kind = "objective", questID = id, label = t.label }, t.label)
+                local mine = {}
+                for _, p in ipairs(WC.AreaTaskParts(t)) do
+                    if p.quest == id and not p.done then mine[#mine + 1] = p.text end
+                end
+                what = #mine > 0 and table.concat(mine, "; ") or WC.AreaTaskText(t)
             end
             local text = WC.LevelTag(id) .. name
             local isReady = state == "ready"

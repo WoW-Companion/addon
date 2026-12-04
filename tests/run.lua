@@ -9305,6 +9305,43 @@ cases[#cases + 1] = { "ready turn-in: a Questie that errors leaves the panel wor
     _G.QuestieLoader = nil
 end }
 
+cases[#cases + 1] = { "area task text: live per-objective counts, finished parts ticked off", function()
+    local WC = plan_client("full")
+    local task = { kind = "hunt", questIDs = { 6143, 6027 },
+        label = "Hunt: Kill Slitherblade Naga (0/7); Collect Book of the Ancients (0/1)" }
+    local OBJS = {
+        [6143] = { { text = "Slitherblade Naga slain: 0/7", numFulfilled = 0, numRequired = 7 },
+                   { text = "Slitherblade Sorceress slain: 0/5", numFulfilled = 0, numRequired = 5 },
+                   { text = "Slitherblade Myrmidon slain: 0/7", numFulfilled = 0, numRequired = 7 } },
+        [6027] = { { text = "Book of the Ancients: 0/1", numFulfilled = 0, numRequired = 1 } },
+    }
+    C_QuestLog.GetQuestObjectives = function(id) return OBJS[id] end
+    QUESTS[6143], QUESTS[6027] = "active", "active"
+    OBJS[6143][1].numFulfilled = 3
+    assert(WC.AreaTaskText(task):find("Kill Slitherblade Naga (3/7)", 1, true), WC.AreaTaskText(task))
+    -- the first quest is ready: the other quest's objective leads, the finished part trails
+    QUESTS[6143] = "ready"
+    local text = WC.AreaTaskText(task)
+    assert(text:find("^Hunt: Collect Book of the Ancients %(0/1%)"), text)
+    assert(text:find("Kill Slitherblade Naga", 1, true) and not text:find("0/7", 1, true) and not text:find("3/7", 1, true), text)
+    assert(text:find("|cff8c8c8c", 1, true), "finished part dimmed")
+    local long = { kind = "hunt", questIDs = task.questIDs, label = task.label .. "; Kill Slitherblade Sorceress (0/5); Kill Slitherblade Myrmidon (0/7)" }
+    assert(not WC.AreaTaskText(long):find("|c", 1, true), "short of room: the finished parts are dropped")
+    -- both ready: nothing left, no counts
+    QUESTS[6027] = "ready"
+    text = WC.AreaTaskText(task)
+    assert(not text:find("%d+/%d+") and text:find("Book of the Ancients", 1, true), text)
+    -- a single-quest hunt: live counts only
+    local one = { kind = "hunt", questIDs = { 6143 }, label = "Kill Slitherblade Naga (0/7)" }
+    QUESTS[6143] = "active"
+    OBJS[6143] = { { text = "Slitherblade Naga slain: 3/7", numFulfilled = 3, numRequired = 7 } }
+    assert(WC.AreaTaskText(one) == "Kill Slitherblade Naga (3/7)", WC.AreaTaskText(one))
+    -- not in the log: no count the log cannot confirm
+    QUESTS[6143] = "none"
+    assert(not WC.AreaTaskText(one):find("%d+/%d+"), WC.AreaTaskText(one))
+    C_QuestLog.GetQuestObjectives = nil
+end }
+
 cases[#cases + 1] = { "ready turn-in: in the area view it is a task of the area the player is in, drawn as the current badge", function()
     local WC, restore = areas_client()
     C_Map.GetPlayerMapPosition = function() return { GetXY = function() return 0.23, 0.22 end } end

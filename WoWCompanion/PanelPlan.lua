@@ -1092,7 +1092,8 @@ end
 function WC.AreaTaskRows(tasks, indent, letter)
     local out, i = {}, 1
     local function label(t)
-        local text = t.task.label ~= "" and t.task.label or (t.task.questIDs[1] and WC.QuestTitle(t.task.questIDs[1])) or ""
+        local text = WC.AreaTaskText(t.task)
+        if text == "" then text = t.task.questIDs[1] and WC.QuestTitle(t.task.questIDs[1]) or "" end
         return text
     end
     local function hunt(t) return t and (t.task.kind == "hunt" or t.task.kind == "objective" or t.task.kind == "collect") end
