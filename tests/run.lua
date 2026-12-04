@@ -9342,6 +9342,47 @@ cases[#cases + 1] = { "area task text: live per-objective counts, finished parts
     C_QuestLog.GetQuestObjectives = nil
 end }
 
+cases[#cases + 1] = { "areas: badges, rings and lines recentre on the open steps as a part finishes", function()
+    local WC, restore = areas_client("areas_live")
+    local function model() return WC.AreaMapModel(7001, WC.PlayerPos()) end
+    local function find(list, f) for _, v in ipairs(list) do if f(v) then return v end end end
+    local function taskBadge(m, n) return find(m.tasks, function(t) return t.n == n end) end
+    -- every step open: the plan's own centres
+    QUESTS[6143], QUESTS[6027] = "active", "active"
+    local m = model()
+    local b0 = m.badges[1]
+    assert(b0.x == 32.8 and b0.y == 17.9 and b0.radius == 400, "plan centre " .. b0.x .. "," .. b0.y)
+    assert(taskBadge(m, 1).x == 33.0 and taskBadge(m, 2).x == 28.2)
+    -- the naga quest is finished: A's badge and its task badge move to the book, the ring shrinks
+    QUESTS[6143] = "ready"
+    m = model()
+    local b1 = m.badges[1]
+    assert(b1.letter == "A" and b1.x == 28.2 and b1.y == 6.7, b1.x .. "," .. b1.y)
+    assert(b1.radius < b0.radius, "ring shrinks")
+    assert(#m.tasks == 1 and m.tasks[1].n == 2 and m.tasks[1].x == 28.2 and m.tasks[1].y == 6.7)
+    assert(#m.shades >= 1 and m.shades[1].x == 28.2 and m.shades[1].radius <= 60)
+    -- the NOW line ends at the recentred badge, which is where the area is drawn
+    assert(m.playerLine.to == b1.area and m.lines[1].from == b1.area and b1.current)
+    local canvas = CreateFrame("Frame", nil, UIParent)
+    canvas:SetSize(1000, 500)
+    WorldMapFrame = { GetCanvas = function() return canvas end, GetMapID = function() return 7001 end }
+    WC.RefreshMapPins()
+    assert(area_letters(frames) == "AB", area_letters(frames))
+    WorldMapFrame = nil
+    -- the book is done and the naga are not: back to the naga step
+    QUESTS[6143], QUESTS[6027] = "active", "ready"
+    m = model()
+    assert(m.badges[1].x == 33.0 or math.abs(m.badges[1].x - 33.0) < 1.01, m.badges[1].x)
+    assert(m.badges[1].y > 20 and m.badges[1].radius < 400)
+    -- letters and order are unchanged throughout
+    assert(m.badges[1].letter == "A" and m.badges[2].letter == "B")
+    -- a finished step of a still-open quest drops out of the centre
+    WC.plan.done[1] = true
+    m = model()
+    assert(m.badges[1].x == 32.0 and m.badges[1].y == 23.0, m.badges[1].x .. "," .. m.badges[1].y)
+    restore()
+end }
+
 cases[#cases + 1] = { "ready turn-in: in the area view it is a task of the area the player is in, drawn as the current badge", function()
     local WC, restore = areas_client()
     C_Map.GetPlayerMapPosition = function() return { GetXY = function() return 0.23, 0.22 end } end
