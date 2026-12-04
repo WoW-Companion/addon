@@ -2374,6 +2374,65 @@ function WC.AreaTaskSpot(area, task)
     end
 end
 
+-- The spread of a set of points { x, y } (percent) on a map: centre (their mean), and the radius in yards that holds
+-- them all, padded by LIVE_PAD_YARDS, never above `cap` and never below LIVE_FLOOR_YARDS (or cap, if smaller).
+local LIVE_PAD_YARDS, LIVE_FLOOR_YARDS = 15, 30
+local function spread(points, map, cap)
+    local sx, sy = 0, 0
+    for _, p in ipairs(points) do sx, sy = sx + p.x, sy + p.y end
+    local cx, cy = sx / #points, sy / #points
+    local w, h = WC.MapYards(map)
+    local far = 0
+    for _, p in ipairs(points) do
+        local d = WC.PlanDistance(cx, cy, p.x, p.y, w, h)
+        if d + (p.r or 0) > far then far = d + (p.r or 0) end
+    end
+    return cx, cy, math.min(cap, math.max(far + LIVE_PAD_YARDS, LIVE_FLOOR_YARDS))
+end
+
+-- The place and shading radius of a task from the work that is left: x, y, radius (yards), and true when it moved.
+-- A hunt takes the centre of its quests' placed objective steps that are still open (the quest not ready or turned in,
+-- the step not ticked or dismissed). With none finished, or none left to place, the plan's own spot and radius stand.
+function WC.AreaTaskLive(area, task)
+    local x, y = WC.AreaTaskSpot(area, task)
+    local radius = task.radius or area.radius
+    if not x or not HUNT_KINDS[task.kind] then return x, y, radius, false end
+    local p = WC.plan
+    local all, open = 0, {}
+    for _, s in ipairs(p and p.steps or {}) do
+        if s.area == area.id and s.map == area.map and s.kind == "objective" and WC.HasPlace(s) and not WC.StepIsNote(s) then
+            for _, id in ipairs(task.questIDs) do
+                if id == s.questID then
+                    all = all + 1
+                    local st = WC.PlanQuestState(id)
+                    if not (st == "ready" or st == "turnedin" or (p.done and p.done[s.n]) or WC.StepDismissed(s)) then
+                        open[#open + 1] = { x = s.x, y = s.y }
+                    end
+                    break
+                end
+            end
+        end
+    end
+    if #open == 0 or #open == all then return x, y, radius, false end
+    local cx, cy, r = spread(open, area.map, radius)
+    return cx, cy, r, true
+end
+
+-- The place and shading radius of an area from its open tasks (a waiting turn-in counts), each at its live spot:
+-- x, y, radius (yards). With no task recentred and none finished, or no open task placed, the plan's centre stands.
+function WC.AreaLive(area)
+    local open, pts, moved = WC.AreaOpenTasks(area, true), {}, false
+    for _, o in ipairs(open) do
+        local x, y, r, m = WC.AreaTaskLive(area, o.task)
+        if x then
+            pts[#pts + 1] = { x = x, y = y, r = r }
+            moved = moved or m
+        end
+    end
+    if #pts == 0 or (not moved and #open == #area.tasks) then return area.x, area.y, area.radius end
+    return spread(pts, area.map, area.radius)
+end
+
 -- The ready turn-ins close by (LIVE_TURNIN_YARDS) that the area does not list, as tasks of the area the player stands
 -- in: { kind = "turnin", label, questIDs, x, y, live = true }, nearest first. Nothing when the player is outside the area.
 function WC.AreaLiveTurnIns(area, pm, px, py)
@@ -2400,17 +2459,19 @@ function WC.AreaMapModel(mapID, pm, px, py)
         local a = areas[i]
         if a.map == mapID then
             local open = WC.AreaOpenTasks(a, true)
-            m.badges[#m.badges + 1] = { area = a, letter = a.id, x = a.x, y = a.y, radius = a.radius, count = #open, current = a == cur }
+            local ax, ay, ar = WC.AreaLive(a)
+            m.badges[#m.badges + 1] = { area = a, letter = a.id, x = ax, y = ay, radius = ar, count = #open, current = a == cur }
             for _, o in ipairs(open) do
                 if HUNT_KINDS[o.task.kind] then
-                    m.shades[#m.shades + 1] = { area = a, x = o.task.x or a.x, y = o.task.y or a.y, radius = o.task.radius or a.radius }
+                    local tx, ty, tr = WC.AreaTaskLive(a, o.task)
+                    m.shades[#m.shades + 1] = { area = a, x = tx or o.task.x or a.x, y = ty or o.task.y or a.y, radius = tr }
                 end
             end
         end
     end
     if cur then
         for _, o in ipairs(WC.AreaOpenTasks(cur, true)) do
-            local x, y = WC.AreaTaskSpot(cur, o.task)
+            local x, y = WC.AreaTaskLive(cur, o.task)
             if cur.map == mapID and x then m.tasks[#m.tasks + 1] = { n = o.n, label = cur.id .. o.n, task = o.task, x = x, y = y } end
         end
         if cur.map == mapID then -- a ready turn-in close by comes first, drawn as the current badge
@@ -2447,7 +2508,10 @@ function WC.AreaPanelModel(pm, px, py, viewMap)
             table.insert(tasks, k, { task = t, n = #cur.tasks + k, state = "open" })
         end
         out.now = { area = cur, index = ci, tasks = tasks }
-        if pm == cur.map and px then out.now.distance, out.now.dir = WC.PlanDistance(px, py, cur.x, cur.y, WC.MapYards(cur.map)) end
+        if pm == cur.map and px then
+            local lx, ly = WC.AreaLive(cur)
+            out.now.distance, out.now.dir = WC.PlanDistance(px, py, lx, ly, WC.MapYards(cur.map))
+        end
         for _, i in ipairs(pending) do
             if i ~= ci then
                 local a = areas[i]

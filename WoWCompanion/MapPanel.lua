@@ -118,7 +118,7 @@ function WC.AreaSideModel(mapID, pm, px, py)
             for _, t in ipairs(g.tasks) do
                 if t.state ~= "skip" then
                     local task = t.task
-                    local x, y = WC.AreaTaskSpot(a, task)
+                    local x, y = WC.AreaTaskLive(a, task)
                     local label = WC.AreaTaskText(task)
                     if label == "" then label = task.questIDs[1] and WC.QuestTitle(task.questIDs[1]) or "" end
                     local done = t.state == "done"

@@ -1,0 +1,3 @@
+- Area and task badges, rings and route lines move to the work that is left as parts finish.
+- With one open step in an area, its badge sits on that step; the yellow line follows.
+- Area letters and order never change.
