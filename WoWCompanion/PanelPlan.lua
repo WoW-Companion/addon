@@ -18,7 +18,7 @@ local DEFAULT_REACH = 3
 function WC.PlanPrefs(create)
     local db = WC.db
     if not (db and UnitName and GetRealmName) then return nil end
-    local name, realm = UnitName("player"), GetRealmName()
+    local name, realm = WC.PlayerName(), WC.RealmName()
     if type(name) ~= "string" or name == "" then return nil end
     local key = (realm or "") .. ":" .. name
     local rec = type(db.characters) == "table" and db.characters[key] or nil
@@ -91,7 +91,7 @@ function WC.QuestElite(id)
     if e and e.elite then return true end
     local db = WC.db
     if db and type(db.characters) == "table" and UnitName and GetRealmName then
-        local rec = db.characters[(GetRealmName() or "") .. ":" .. tostring(UnitName("player"))]
+        local rec = db.characters[WC.RealmName() .. ":" .. tostring(WC.PlayerName())]
         local qs = type(rec) == "table" and type(rec.quests) == "table" and rec.quests.entries
         for _, q in ipairs(type(qs) == "table" and qs or {}) do
             if q.id == id and q.elite then return true end
@@ -144,7 +144,7 @@ local function out_of_reach(id, level, elite)
     local state = WC.PlanQuestState(id)
     if state == "turnedin" then return false end
     if not WC.Setting("planElite") and (elite or (state ~= "none" and WC.QuestElite(id))) then return true end
-    local reach, mine = WC.PlanReach(), UnitLevel and UnitLevel("player")
+    local reach, mine = WC.PlanReach(), WC.PlayerLevel()
     return reach ~= nil and level ~= nil and mine ~= nil and level > mine + reach
 end
 function WC.QuestOutOfReach(id)
@@ -200,10 +200,10 @@ end
 function WC.ReadTrainerWindow()
     if not (GetNumTrainerServices and GetTrainerServiceInfo) then return nil end
     local rec = { offers = {}, at = time and time() or 0 }
-    for i = 1, math.min(tonumber(GetNumTrainerServices()) or 0, WC.SEEN_OFFER_CAP or 200) do
+    for i = 1, math.min(tonumber(WC.Clean(GetNumTrainerServices())) or 0, WC.SEEN_OFFER_CAP or 200) do
         local name, rank, state = WC.SeenClassifyService(GetTrainerServiceInfo(i))
         if name then
-            local skill = GetTrainerServiceSkillReq and GetTrainerServiceSkillReq(i)
+            local skill = GetTrainerServiceSkillReq and WC.Clean(GetTrainerServiceSkillReq(i))
             rec.offers[#rec.offers + 1] = { name = name, rank = rank, state = state, skill = type(skill) == "string" and skill ~= "" and skill or nil }
         end
     end
@@ -251,14 +251,14 @@ end
 function WC.ReadRecipeLists()
     local st, changed = WC.errandState, false
     local function add(name, kind)
-        name = lower(WC.Clean and WC.Clean(name) or name)
+        name, kind = lower(WC.Clean(name)), WC.Clean(kind)
         if name and kind ~= "header" and kind ~= "subheader" and not st.recipes[name] then st.recipes[name] = true changed = true end
     end
     if GetNumTradeSkills and GetTradeSkillInfo then
-        for i = 1, math.min(tonumber(GetNumTradeSkills()) or 0, 500) do add(GetTradeSkillInfo(i)) end
+        for i = 1, math.min(tonumber(WC.Clean(GetNumTradeSkills())) or 0, 500) do add(GetTradeSkillInfo(i)) end
     end
     if GetNumCrafts and GetCraftInfo then
-        for i = 1, math.min(tonumber(GetNumCrafts()) or 0, 500) do add(GetCraftInfo(i)) end
+        for i = 1, math.min(tonumber(WC.Clean(GetNumCrafts())) or 0, 500) do add(GetCraftInfo(i)) end
     end
     return changed
 end
@@ -844,7 +844,7 @@ function WC.PanelSections(mapID, px, py)
         end
     end
     -- LATER, too: a quest in the log that the reach dropped from the plan above. Display only; the game is never touched.
-    local mine = UnitLevel and UnitLevel("player")
+    local mine = WC.PlayerLevel()
     local function reach_later(id, level, name)
         local r = WC.PlanReach()
         if not (id and id > 0 and not seen[id] and not WC.QuestHidden(id)) then return end
@@ -1014,7 +1014,7 @@ end
 
 -- The digest's own line for a quest (its next_quests entry), so a row can open the same card as before; nil when none.
 local function digest_line(id)
-    local e = WC.EntryFor and WC.EntryFor(WoWCompanionDigest, UnitName("player"))
+    local e = WC.EntryFor and WC.EntryFor(WoWCompanionDigest, WC.PlayerName())
     for _, sec in ipairs(type(e) == "table" and type(e.sections) == "table" and e.sections or {}) do
         if sec.id == "next_quests" then
             for _, line in ipairs(type(sec.lines) == "table" and sec.lines or {}) do
@@ -1028,7 +1028,7 @@ end
 local function with_card(row, id, title, verbFirst)
     if not (id and id > 0 and WC.QuestEntryRows) then return row end
     local line = digest_line(id) or { kind = "progress", title = title }
-    local rows = guarded(WC.QuestEntryRows, nil, line, id, {}, UnitLevel and UnitLevel("player") or nil, verbFirst and { verbFirst = true } or nil)
+    local rows = guarded(WC.QuestEntryRows, nil, line, id, {}, WC.PlayerLevel(), verbFirst and { verbFirst = true } or nil)
     local head = rows and rows[1]
     if head then
         row.entry, row.group, row.ask, row.quest = head.entry, head.group, head.ask, id
@@ -1330,11 +1330,12 @@ function WC.PlanLacksLive()
     for id in pairs(p.finishers or {}) do add(id) end
     for id in pairs(p.adapted or {}) do add(id) end
     for _, it in ipairs(p.later or {}) do add(it.questID) end
-    for i = 1, (q.GetNumQuestLogEntries()) or 0 do
+    local n = WC.Clean(q.GetNumQuestLogEntries())
+    for i = 1, type(n) == "number" and n or 0 do
         local info = q.GetInfo(i)
-        if type(info) == "table" and not info.isHeader then
-            local id = tonumber(info.questID)
-            if id and id > 0 and not known[id] then return true end
+        if type(info) == "table" and not WC.Clean(info.isHeader) then
+            local id = WC.Clean(info.questID)
+            if type(id) == "number" and id > 0 and not known[id] then return true end
         end
     end
     return false

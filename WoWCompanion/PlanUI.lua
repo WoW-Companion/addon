@@ -542,7 +542,7 @@ end
 
 function WC.PlanDebug()
     if not WC.plan then return print(L.PLAN_DEBUG_NONE) end
-    local mapID = WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
+    local mapID = WorldMapFrame and WorldMapFrame.GetMapID and WC.Clean(WorldMapFrame:GetMapID())
     local lines = {}
     for _, s in ipairs(WC.plan.steps) do
         if WC.PinWanted(s, mapID, WC.plan.done) then lines[#lines + 1] = WC.PlanDebugLine(s, stepPin[s.n]) end
@@ -554,7 +554,7 @@ function WC.PlanDebug()
     for _, a in ipairs(arrows) do if a:IsShown() then drawn = drawn + 1 end end
     print(string.format(L.PLAN_ARROW_DEBUG, drawn))
     local legacy = "Interface\\Minimap\\ROTATING-MINIMAPARROW"
-    local id = GetFileIDFromPath and GetFileIDFromPath(legacy)
+    local id = GetFileIDFromPath and WC.Clean(GetFileIDFromPath(legacy))
     local found = id and tostring(id) or L.PLAN_ARROW_DEBUG_NONE
     print(string.format(L.PLAN_ARROW_DEBUG_LEGACY, legacy, found))
     for _, l in ipairs(lines) do print(l) end
@@ -655,9 +655,9 @@ end
 -- from the tick, so a pin eases back as the player walks away.
 function WC.UpdateNearPlayer(mapID, px, py)
     if #nearPins == 0 then return end
-    local w, h = WC.MapYards(WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame:GetMapID() or mapID)
+    local w, h = WC.MapYards(WorldMapFrame and WorldMapFrame.GetMapID and WC.Clean(WorldMapFrame:GetMapID()) or mapID)
     local zoom = WorldMapFrame and WorldMapFrame.GetCanvasScale and WorldMapFrame:GetCanvasScale() or 1
-    local here = px ~= nil and mapID ~= nil and WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame:GetMapID() == mapID
+    local here = px ~= nil and mapID ~= nil and WorldMapFrame and WorldMapFrame.GetMapID and WC.Clean(WorldMapFrame:GetMapID()) == mapID
     for _, np in ipairs(nearPins) do
         local p = np.pin
         local sc, al = 1, 1
@@ -787,7 +787,7 @@ end
 function WC.DrawTempPin()
     local t = tempShown
     if not t or not (WorldMapFrame and WorldMapFrame.GetCanvas and WorldMapFrame.GetMapID) then hide_temp() return end
-    if WorldMapFrame.GetMapID(WorldMapFrame) ~= t.map then hide_temp() return end
+    if WC.Clean(WorldMapFrame.GetMapID(WorldMapFrame)) ~= t.map then hide_temp() return end
     local canvas = WorldMapFrame:GetCanvas()
     local w, h = canvas:GetWidth(), canvas:GetHeight()
     if not w or not h or w <= 0 then hide_temp() return end
@@ -1084,7 +1084,7 @@ function WC.RefreshMapPins()
     local canvas = WorldMapFrame:GetCanvas()
     local w, h = canvas:GetWidth(), canvas:GetHeight()
     if not w or not h or w <= 0 then return end
-    local mapID = WorldMapFrame:GetMapID()
+    local mapID = WC.Clean(WorldMapFrame:GetMapID())
     local scale = 1 / ((WorldMapFrame.GetCanvasScale and WorldMapFrame:GetCanvasScale()) or 1)
     local setting = WC.db.settings.planSize
     stepPin = {}
@@ -1316,11 +1316,11 @@ local function placeMinimap(m, mapID, px, py, step)
     local dist, compass, bearing = WC.PlanDistance(px, py, step.x, step.y, w, h)
     m.tipDist, m.tipDir = dist, compass
     local half = (Minimap:GetWidth() or 140) / 2
-    local zoom = Minimap.GetZoom and Minimap:GetZoom() or 0
-    local indoors = IsIndoors and IsIndoors()
+    local zoom = Minimap.GetZoom and WC.Clean(Minimap:GetZoom()) or 0
+    local indoors = IsIndoors and WC.Clean(IsIndoors())
     local radius = (indoors and MINIMAP_YARDS_INDOORS or MINIMAP_YARDS)[zoom] or (indoors and 100 or MINIMAP_YARDS[3])
     local facing
-    if GetCVar and GetCVar("rotateMinimap") == "1" and GetPlayerFacing then facing = GetPlayerFacing() end
+    if GetCVar and GetCVar("rotateMinimap") == "1" and GetPlayerFacing then facing = WC.Clean(GetPlayerFacing()) end
     local x, y, angle, edge = WC.MinimapPlace(dist, bearing, facing, radius, half)
     x, y, edge = WC.MinimapKeepClear(x, y, angle, half, WC.Setting("minimapBadgeSize"), edge)
     m:ClearAllPoints()

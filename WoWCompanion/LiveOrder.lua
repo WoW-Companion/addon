@@ -172,7 +172,7 @@ local function all_unready(g)
 end
 
 local function now_clock()
-    return GetTime and GetTime() or os.time()
+    return WC.GameTime()
 end
 
 -- Pure. The quests a badge group serves, one { id, step } each, in step order. A quest listed twice (a live turn-in for
@@ -256,7 +256,7 @@ function WC.LiveGroups(groups, mapID, px, py, now)
     end
     local sig = table.concat(parts, ";")
     local st = WC.liveState
-    local combat = InCombatLockdown and InCombatLockdown() or false
+    local combat = WC.ReadsBlocked()
     if WC.LiveGate(st, now, mapID, px, py, sig, combat, w, h) then
         local deps = group_deps(groups)
         local items = {}
@@ -343,7 +343,7 @@ local NODE_NEAR = 12 -- zone-map units (0-100): a captured node this close to a 
 function WC.FlightNodes()
     local chars = WC.db and WC.db.characters
     if type(chars) ~= "table" or not (UnitName and GetRealmName) then return {} end
-    local rec = chars[(GetRealmName() or "") .. ":" .. tostring(UnitName("player"))]
+    local rec = chars[WC.RealmName() .. ":" .. tostring(WC.PlayerName())]
     local fp = type(rec) == "table" and rec.flightPoints
     return type(fp) == "table" and type(fp.nodes) == "table" and fp.nodes or {}
 end

@@ -65,8 +65,8 @@ end
 
 -- Display only: fills the game tooltip next to the button.
 local function show_tooltip(owner)
-    local lines = WC.TooltipLines({ digest = WoWCompanionDigest, db = WC.db or {}, player = UnitName("player"), now = time(),
-        captured = WC.OwnCapturedAt(UnitName("player")), minimap = owner == WC.minimapButton })
+    local lines = WC.TooltipLines({ digest = WoWCompanionDigest, db = WC.db or {}, player = WC.PlayerName(), now = time(),
+        captured = WC.OwnCapturedAt(WC.PlayerName()), minimap = owner == WC.minimapButton })
     WC.TipOpen(GameTooltip, owner, "ANCHOR_LEFT")
     for _, line in ipairs(lines) do WC.TipLine(GameTooltip, line, 1, 1, 1) end
     GameTooltip:Show()

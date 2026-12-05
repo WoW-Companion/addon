@@ -8,6 +8,7 @@ verify:
 	$(LUA) tests/slotcheck.lua WoWCompanion_Digest/Digest.lua tests/fixtures/digest_*.lua
 	$(LUA) tests/globals.lua WoWCompanion WoWCompanion_Digest
 	$(LUA) tests/coldstart.lua WoWCompanion
+	$(LUA) tests/secret.lua WoWCompanion
 	$(LUA) tests/layout.lua
 	scripts/package.sh | xargs $(LUA) tests/layout.lua
 	scripts/check-changes.sh

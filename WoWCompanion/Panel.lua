@@ -111,7 +111,7 @@ local COLLAPSED_HEIGHT = 26
 local CHEVRON_W = 14 -- room for the state icon before the title
 
 local function collapse_key()
-    return (GetRealmName and GetRealmName() or "") .. ":" .. (UnitName and UnitName("player") or "?")
+    return WC.RealmName() .. ":" .. (WC.PlayerName() or "?")
 end
 
 function WC.PanelCollapsed()
@@ -691,7 +691,7 @@ function WC.Refresh()
     WC.StyleText(f.title)
     WC.StyleText(f.header)
     local collapsed = type(WC.db.collapsed) == "table" and WC.db.collapsed or {}
-    local player = UnitName("player")
+    local player = WC.PlayerName()
     local show = WC.db.settings.show
     local header, rows, meta = WC.RenderDigest(WoWCompanionDigest, time(), player, collapsed, show,
         WC.OwnCapturedAt(player))
@@ -737,7 +737,7 @@ function WC.Refresh()
         end
         if mode == "next" then extra = { extra[1], extra[2] } end
         if mode ~= "next" and WC.UnplannedRows then -- accepted quests no section holds yet
-            for _, r in ipairs(WC.CantPlaceRows(collapsed, UnitLevel and UnitLevel("player") or nil)) do extra[#extra + 1] = r end
+            for _, r in ipairs(WC.CantPlaceRows(collapsed, WC.PlayerLevel())) do extra[#extra + 1] = r end
         end
         if mode ~= "next" and WC.plan and WC.plan.notice then -- the plan's own word, one dim line under the header
             table.insert(extra, 1, { kind = "line", text = WC.plan.notice, color = WC.COLORS.dim })

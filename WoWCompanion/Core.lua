@@ -19,6 +19,36 @@ function WC.Clean(v)
     return nil
 end
 
+-- The player's own name, level, realm and the game clock, each cleaned: nil (or "" / os.time) when the client has none or
+-- hands out a secret value, so a caller may compare and concatenate the result without a check of its own.
+function WC.PlayerName()
+    local n = WC.Clean(UnitName and UnitName("player"))
+    return type(n) == "string" and n ~= "" and n or nil
+end
+function WC.PlayerLevel()
+    local v = WC.Clean(UnitLevel and UnitLevel("player"))
+    return type(v) == "number" and v == v and v or nil
+end
+function WC.RealmName()
+    local r = WC.Clean(GetRealmName and GetRealmName())
+    return type(r) == "string" and r or ""
+end
+-- True while the client may hand out secret values or locks reads: in combat, or a boss encounter under way (death ends
+-- combat, so InCombatLockdown alone is false mid-encounter). Callers wait and read again after PLAYER_REGEN_ENABLED
+-- or ENCOUNTER_END.
+function WC.ReadsBlocked()
+    if InCombatLockdown and InCombatLockdown() then return true end
+    if IsEncounterInProgress then
+        local ok, busy = pcall(IsEncounterInProgress)
+        if not ok or WC.Clean(busy) then return true end
+    end
+    return false
+end
+function WC.GameTime()
+    local t = WC.Clean(GetTime and GetTime())
+    return type(t) == "number" and t or os.time()
+end
+
 -- Display-time filter for advice text (digest, plan, answers): the client's default font lacks many symbols
 -- and draws a box for each. Maps the common ones to safe ones and drops emoji and anything above U+2BFF.
 -- Only non-ASCII characters are touched, so item/spell links (|H..|h), colour escapes (|c..|r) and texture

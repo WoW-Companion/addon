@@ -473,6 +473,7 @@ end
 function WC.MapYards(mapID)
     local w, h
     if C_Map and C_Map.GetMapWorldSize then w, h = C_Map.GetMapWorldSize(mapID) end
+    w, h = WC.Clean(w), WC.Clean(h)
     if type(w) == "number" and type(h) == "number" and w > 0 and h > 0 then return w, h end
     return FALLBACK_YARDS[1], FALLBACK_YARDS[2]
 end
@@ -480,21 +481,22 @@ end
 -- The player's uiMapID and position in map percent, or nil when the client has none (instances, loading).
 function WC.PlayerPos()
     if not (C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition) then return end
-    local map = C_Map.GetBestMapForUnit("player")
-    if not map then return end
+    local map = WC.Clean(C_Map.GetBestMapForUnit("player"))
+    if type(map) ~= "number" then return end
     local pos = C_Map.GetPlayerMapPosition(map, "player")
     local x, y
     if pos and pos.GetXY then x, y = pos:GetXY() end
-    if not x or (x == 0 and y == 0) then return end
+    x, y = WC.Clean(x), WC.Clean(y)
+    if type(x) ~= "number" or type(y) ~= "number" or (x == 0 and y == 0) then return end
     return map, x * 100, y * 100
 end
 
 -- "turnedin", "ready" (objectives finished), "active" (in the log) or "none".
 function WC.PlanQuestState(questID)
     local q = C_QuestLog
-    if q and q.IsQuestFlaggedCompleted and q.IsQuestFlaggedCompleted(questID) then return "turnedin" end
-    if q and q.GetLogIndexForQuestID and q.GetLogIndexForQuestID(questID) then
-        if q.IsComplete and q.IsComplete(questID) then return "ready" end
+    if q and q.IsQuestFlaggedCompleted and WC.Clean(q.IsQuestFlaggedCompleted(questID)) then return "turnedin" end
+    if q and q.GetLogIndexForQuestID and WC.Clean(q.GetLogIndexForQuestID(questID)) then
+        if q.IsComplete and WC.Clean(q.IsComplete(questID)) then return "ready" end
         return "active"
     end
     return "none"
@@ -533,7 +535,7 @@ end
 function WC.QuestTitle(questID)
     local q = C_QuestLog
     if q and type(q.GetTitleForQuestID) == "function" then
-        local t = q.GetTitleForQuestID(questID)
+        local t = WC.Clean(q.GetTitleForQuestID(questID))
         if type(t) == "string" and t ~= "" then return t end
     end
 end
@@ -562,7 +564,7 @@ function WC.PlanLiveText(step, text)
 end
 
 local function charKey()
-    return (UnitName("player") or "?") .. "-" .. (GetRealmName and GetRealmName() or "")
+    return (WC.PlayerName() or "?") .. "-" .. WC.RealmName()
 end
 
 -- The app writes the plan seconds after the save a /reload makes, so the plan loaded by that reload is one
@@ -573,7 +575,7 @@ function WC.ComputePlanBehind(raw, generated)
     local planAt = basis and tonumber(basis.captured) or nil
     if not planAt or planAt <= 0 then planAt = tonumber(generated) end
     if not planAt or planAt <= 0 then return false end
-    local last = WC.OwnCapturedAt and WC.OwnCapturedAt(UnitName("player")) or nil
+    local last = WC.OwnCapturedAt and WC.OwnCapturedAt(WC.PlayerName()) or nil
     local saved = WC.db and tonumber(WC.db.lastSave) or nil
     if saved and (not last or saved > last) then last = saved end
     return last ~= nil and last - planAt > WC.PLAN_BEHIND_SECONDS
@@ -594,11 +596,11 @@ end
 
 -- Loads the plan for this character and its saved done marks (a new plan starts clean).
 function WC.PlanInit()
-    local steps, _, generated, guidance, here, later, finishers, zones, exit, trips, parked, find, errands, flights, start, chores, areas = WC.ParsePlan(WoWCompanionPlan, UnitName("player"))
+    local steps, _, generated, guidance, here, later, finishers, zones, exit, trips, parked, find, errands, flights, start, chores, areas = WC.ParsePlan(WoWCompanionPlan, WC.PlayerName())
     WC.plan = nil
     WC.planError = nil
     if not steps then
-        local _, why = WC.ParsePlan(WoWCompanionPlan, UnitName("player"))
+        local _, why = WC.ParsePlan(WoWCompanionPlan, WC.PlayerName())
         if why and why ~= "missing" then WC.planError = why end
         return
     end
@@ -677,7 +679,7 @@ local function same_zone(playerMap, stepMap)
     if not (playerMap and stepMap) then return false end
     if playerMap == stepMap then return true end
     local ok, info = pcall(function() return C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(playerMap) end)
-    return ok and type(info) == "table" and tonumber(info.parentMapID) == stepMap
+    return ok and type(info) == "table" and tonumber(WC.Clean(info.parentMapID)) == stepMap
 end
 
 -- The action part of a travel step ("Turn in Elixir of Pain to Stanley (Hillsbrad Fields)"), from the label after the
@@ -796,7 +798,7 @@ end
 WC.NEW_SECONDS = 10 -- how long a freshly unlocked step carries its "New" tag
 
 local function now()
-    return GetTime and GetTime() or os.time()
+    return WC.GameTime()
 end
 
 -- True when quest id is turned in: the client says so, or the plan's own turn-in step for it is marked done.
@@ -1363,7 +1365,7 @@ function WC.HereBlock(mapID, px, py)
 end
 
 local function pickup_fits(p, id)
-    local lvl = UnitLevel and tonumber(UnitLevel("player"))
+    local lvl = WC.PlayerLevel()
     for _, s in ipairs(p.steps) do
         if s.questID == id and s.kind == "pickup" and s.level and lvl and s.level > lvl then return false end
     end
@@ -1483,13 +1485,14 @@ WC.PLAN_STALE_SECONDS = 1800 -- a plan older than this may be out of step with t
 local function log_ready(id)
     local q = C_QuestLog
     if not q then return false end
-    if q.IsQuestFlaggedCompleted and q.IsQuestFlaggedCompleted(id) then return false end
-    if q.GetLogIndexForQuestID and not q.GetLogIndexForQuestID(id) then return false end
-    if q.ReadyForTurnIn and q.ReadyForTurnIn(id) then return true end
-    if q.IsComplete and q.IsComplete(id) then return true end
-    local idx = q.GetLogIndexForQuestID and q.GetLogIndexForQuestID(id)
+    if q.IsQuestFlaggedCompleted and WC.Clean(q.IsQuestFlaggedCompleted(id)) then return false end
+    if q.GetLogIndexForQuestID and not WC.Clean(q.GetLogIndexForQuestID(id)) then return false end
+    if q.ReadyForTurnIn and WC.Clean(q.ReadyForTurnIn(id)) then return true end
+    if q.IsComplete and WC.Clean(q.IsComplete(id)) then return true end
+    local idx = q.GetLogIndexForQuestID and WC.Clean(q.GetLogIndexForQuestID(id))
     if idx and GetQuestLogTitle then
         local ok, _, _, _, header, _, isComplete = pcall(GetQuestLogTitle, idx)
+        header, isComplete = WC.Clean(header), WC.Clean(isComplete)
         return ok and not header and (isComplete == 1 or isComplete == true)
     end
     return false
@@ -1503,9 +1506,10 @@ local function ready_ids(p)
     end
     local q = C_QuestLog
     if q and q.GetNumQuestLogEntries and q.GetInfo then
-        for i = 1, (q.GetNumQuestLogEntries()) or 0 do
+        local n = WC.Clean(q.GetNumQuestLogEntries())
+        for i = 1, type(n) == "number" and n or 0 do
             local info = q.GetInfo(i)
-            if type(info) == "table" and not info.isHeader then add(tonumber(info.questID)) end
+            if type(info) == "table" and not WC.Clean(info.isHeader) then add(tonumber(WC.Clean(info.questID))) end
         end
     end
     for id in pairs(p.finishers or {}) do add(id) end
@@ -1597,9 +1601,11 @@ local function spot_yards(mapID, px, py, spot)
         local b, wb = C_Map.GetWorldPosFromMapPos(spot.map, CreateVector2D(spot.x / 100, spot.y / 100))
         return a, wa, b, wb
     end)
-    if not (ok and c1 and c1 == c2 and w1 and w2 and w1.GetXY and w2.GetXY) then return nil end
-    local ax, ay = w1:GetXY()
-    local bx, by = w2:GetXY()
+    c1, c2 = WC.Clean(c1), WC.Clean(c2)
+    if not (ok and c1 and c1 == c2 and type(w1) == "table" and type(w2) == "table" and w1.GetXY and w2.GetXY) then return nil end
+    local ax, ay = WC.Clean(w1:GetXY()), WC.Clean(select(2, w1:GetXY()))
+    local bx, by = WC.Clean(w2:GetXY()), WC.Clean(select(2, w2:GetXY()))
+    if type(ax) ~= "number" or type(ay) ~= "number" or type(bx) ~= "number" or type(by) ~= "number" then return nil end
     return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2)
 end
 
@@ -1655,9 +1661,9 @@ function WC.TrainableNow(mapID, px, py)
     local d = WoWCompanionDigest
     local out = {}
     if type(d) ~= "table" or type(d.sections) ~= "table" then return out end
-    local me = UnitName and UnitName("player")
+    local me = WC.PlayerName()
     if me and type(d.character) == "string" and d.character ~= me then return out end
-    local lvl = UnitLevel and tonumber(UnitLevel("player"))
+    local lvl = WC.PlayerLevel()
     local byKey, order = {}, {}
     for _, section in ipairs(d.sections) do
         if section.id == "next_quests" and type(section.lines) == "table" then
@@ -1915,7 +1921,8 @@ local function map_info(id)
     if ok and type(info) == "table" then return info end
 end
 local function good_name(info)
-    return info and type(info.name) == "string" and info.name ~= "" and not info.name:match("^map %d+$") and info.name or nil
+    local name = info and WC.Clean(info.name)
+    return type(name) == "string" and name ~= "" and not name:match("^map %d+$") and name or nil
 end
 local function map_name(id)
     return good_name(map_info(id))
@@ -1931,7 +1938,7 @@ function WC.PlaceName(place, mapID)
         local info = map_info(id)
         local name = good_name(info)
         if name then return name end
-        local parent = info and tonumber(info.parentMapID)
+        local parent = info and tonumber(WC.Clean(info.parentMapID))
         if parent and parent > 0 then
             local pn = map_name(parent)
             if pn then return pn .. L.PLACE_INSTANCE end
@@ -1963,18 +1970,18 @@ local function entry_near(a, mapID, px, py)
     end
     if sp.zone then
         local here = map_name(mapID)
-        if not here and GetZoneText then here = GetZoneText() end
-        if here and here:lower() == sp.zone:lower() then return WC.TURNIN_YARDS end
+        if not here and GetZoneText then here = WC.Clean(GetZoneText()) end
+        if type(here) == "string" and here:lower() == sp.zone:lower() then return WC.TURNIN_YARDS end
     end
     return nil
 end
 
 local function char_record()
     if not (WC.db and UnitName and GetRealmName) then return nil end
-    local name = UnitName("player")
+    local name = WC.PlayerName()
     if type(name) ~= "string" or name == "" then return nil end
     if type(WC.db.characters) ~= "table" then WC.db.characters = {} end
-    local key = (GetRealmName() or "") .. ":" .. name
+    local key = WC.RealmName() .. ":" .. name
     if type(WC.db.characters[key]) ~= "table" then WC.db.characters[key] = {} end
     return WC.db.characters[key]
 end
@@ -2141,7 +2148,7 @@ events:SetScript("OnEvent", function(_, event, a, b)
         if WC.RefreshPlan then WC.RefreshPlan() end
         refresh_panel()
     elseif TRAIN_EVENTS[event] then
-        if not (InCombatLockdown and InCombatLockdown()) then WC.LiveUpdateSoon(event) end
+        if not WC.ReadsBlocked() then WC.LiveUpdateSoon(event) end
     elseif event == "QUEST_LOG_UPDATE" or ZONE_EVENTS[event] then
         WC.LiveUpdateSoon(event)
     else
