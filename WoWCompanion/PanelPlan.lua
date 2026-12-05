@@ -843,12 +843,6 @@ function WC.PanelSections(mapID, px, py)
             S.later[#S.later + 1] = { id = q.questID, text = string.format(L.LATER_LINE, q.quest ~= "" and q.quest or (WC.QuestTitle(q.questID) or L.QUEST_UNKNOWN:format(q.questID)), q.why) }
         end
     end
-    -- LATER, too: a quest the player abandoned, hidden from the plan until unhidden.
-    for _, h in ipairs(S.hidden) do
-        if WC.QuestAbandoned(h.id) then
-            S.later[#S.later + 1] = { id = h.id, name = h.name, text = string.format(L.LATER_LINE, h.name or L.QUEST_UNKNOWN:format(h.id), L.LATER_ABANDONED) }
-        end
-    end
     -- LATER, too: a quest in the log that the reach dropped from the plan above. Display only; the game is never touched.
     local mine = UnitLevel and UnitLevel("player")
     local function reach_later(id, level, name)
@@ -1225,23 +1219,40 @@ function WC.PanelSectionRows(S, mapID, px, py)
         end
     end
     local hidden = S.hidden or {}
-    if #S.later + #hidden > 0 then
+    if #S.later > 0 then
         local open = WC.view.laterOpen == true
-        rows[#rows + 1] = header("panel_later", string.format(open and L.OPEN_SECTION or L.CLOSED_SECTION, string.format(L.PANEL_LATER, #S.later + #hidden)),
+        rows[#rows + 1] = header("panel_later", string.format(open and L.OPEN_SECTION or L.CLOSED_SECTION, string.format(L.PANEL_LATER, #S.later)),
             function() WC.view.laterOpen = not WC.view.laterOpen if WC.Refresh then WC.Refresh() end end)
         if open then
             for _, q in ipairs(S.later) do rows[#rows + 1] = with_card({ kind = "line", indent = 1, text = q.text }, q.id, q.name) end
-            if #hidden > 0 then
-                rows[#rows + 1] = { kind = "line", indent = 1, text = string.format(L.PANEL_HIDDEN, #hidden), color = WC.COLORS.dim }
-                for _, h in ipairs(hidden) do
-                    local id = h.id
-                    rows[#rows + 1] = { kind = "line", indent = 2, text = WC.LevelTag(id) .. h.name .. L.UNHIDE_SUFFIX, color = WC.COLORS.gold,
-                        unhideId = id, click = function() WC.UnhideQuest(id) end }
-                end
+        end
+    end
+    if #hidden > 0 then -- every hidden or abandoned quest, once, closed until opened
+        local open = WC.view.hiddenOpen == true
+        rows[#rows + 1] = { kind = "line", text = string.format(open and L.OPEN_SECTION or L.CLOSED_SECTION, string.format(L.PANEL_HIDDEN, #hidden)),
+            color = WC.COLORS.dim, click = function() WC.view.hiddenOpen = not WC.view.hiddenOpen if WC.Refresh then WC.Refresh() end end }
+        if open then
+            for _, h in ipairs(hidden) do
+                local id = h.id
+                rows[#rows + 1] = { kind = "line", indent = 1, text = WC.LevelTag(id) .. h.name .. L.UNHIDE_SUFFIX, color = WC.COLORS.gold,
+                    unhideId = id, click = function() WC.UnhideQuest(id) end }
             end
         end
     end
     return rows
+end
+
+-- The quests the plan cannot place (not in the plan, and the quest log gave no spot): one group, closed until opened.
+function WC.CantPlaceRows(collapsed, playerLevel)
+    local rows = WC.UnplannedRows and WC.UnplannedRows(collapsed, playerLevel) or {}
+    local n = 0
+    for _, r in ipairs(rows) do if r.id and tostring(r.id):match("^u%d") then n = n + 1 end end
+    if n == 0 then return {} end
+    local open = WC.view.cantPlaceOpen == true
+    local out = { { kind = "line", text = string.format(open and L.OPEN_SECTION or L.CLOSED_SECTION, string.format(L.PANEL_CANT_PLACE, n)),
+        color = WC.COLORS.dim, click = function() WC.view.cantPlaceOpen = not WC.view.cantPlaceOpen if WC.Refresh then WC.Refresh() end end } }
+    if open then for _, r in ipairs(rows) do out[#out + 1] = r end end
+    return out
 end
 
 local function is_bank_note(text)

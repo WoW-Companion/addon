@@ -582,6 +582,16 @@ function WC.PlanBehind() return WC.plan ~= nil and WC.plan.behind == true end
 -- The player has seen the line (or asked not to): it never comes back this session.
 function WC.DismissPlanLag() WC.lagDismissed = true end
 
+-- The plan's one-line notice (the app's word that the plan may be stale): the character's own, else the file's. nil when none.
+function WC.PlanNotice(plan, player)
+    if type(plan) ~= "table" then return nil end
+    local chars = plan.characters
+    local entry = type(chars) == "table" and type(player) == "string" and chars[player] or nil
+    local raw = type(entry) == "table" and entry.notice or plan.notice
+    if type(raw) ~= "string" or raw == "" then return nil end
+    return plain(raw)
+end
+
 -- Loads the plan for this character and its saved done marks (a new plan starts clean).
 function WC.PlanInit()
     local steps, _, generated, guidance, here, later, finishers, zones, exit, trips, parked, find, errands, flights, start, chores, areas = WC.ParsePlan(WoWCompanionPlan, UnitName("player"))
@@ -606,6 +616,7 @@ function WC.PlanInit()
     end
     WC.liveState = nil
     WC.plan.flights, WC.plan.start = flights, start
+    WC.plan.notice = WC.PlanNotice(WoWCompanionPlan, UnitName("player"))
     WC.plan.behind = WC.ComputePlanBehind(WoWCompanionPlan, generated)
     WC.PlanScan()
     WC.PlanUnlockCheck(true)
