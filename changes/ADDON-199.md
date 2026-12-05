@@ -1,0 +1,3 @@
+- Dying in a boss fight no longer raises a Lua error from the stats record.
+- Game values that the client hides during encounters are now left out instead of compared.
+- Reads that the client locks wait until the boss encounter ends, then run once.

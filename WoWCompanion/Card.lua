@@ -39,7 +39,7 @@ function WC.OpenQuestLog(questID)
         return (pcall(QuestMapFrame_OpenToQuestDetails, questID))
     end
     local q = C_QuestLog
-    local idx = q and type(q.GetLogIndexForQuestID) == "function" and q.GetLogIndexForQuestID(questID) or nil
+    local idx = q and type(q.GetLogIndexForQuestID) == "function" and WC.Clean(q.GetLogIndexForQuestID(questID)) or nil
     if not idx then return false end
     if type(QuestLog_OpenToQuest) == "function" then return (pcall(QuestLog_OpenToQuest, idx)) end
     if type(SelectQuestLogEntry) == "function" and QuestLogFrame and type(ShowUIPanel) == "function" then
@@ -331,7 +331,7 @@ function WC.CardModel(entry)
         end
         if entry.item then
             m.link = "item:" .. entry.item
-            local icon = GetItemIcon and GetItemIcon(entry.item)
+            local icon = GetItemIcon and WC.Clean(GetItemIcon(entry.item))
             if icon then m.icon = icon end
         end
     elseif kind == "giver" then
@@ -822,7 +822,7 @@ function fill_card(entry, keepText)
     c.listShown = list
 
     if m.link then
-        local name = GetItemInfo and select(2, GetItemInfo(m.link)) -- the client's own colored link, when it knows the item
+        local name = GetItemInfo and WC.Clean(select(2, GetItemInfo(m.link))) -- the client's own colored link, when it knows the item
         c.link.itemLink = m.link
         local shown = type(name) == "string" and name or entry.title
         c.link.label:SetText(WC.SafeText(shown))

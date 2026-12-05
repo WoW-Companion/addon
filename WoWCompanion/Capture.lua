@@ -131,8 +131,9 @@ end
 -- The record for this character, created on first use.
 local function record()
     if not (WC.db and UnitName and GetRealmName) then return nil end
-    local name, realm = UnitName("player"), GetRealmName()
+    local name, realm = WC.Clean(UnitName("player")), WC.Clean(GetRealmName())
     if type(name) ~= "string" or name == "" then return nil end
+    if type(realm) ~= "string" then realm = "" end
     if type(WC.db.characters) ~= "table" then WC.db.characters = {} end
     local key = (realm or "") .. ":" .. name
     local r = WC.db.characters[key]
@@ -148,21 +149,21 @@ end
 local readers = {}
 
 function readers.identity(r)
-    r.level = UnitLevel("player")
+    r.level = WC.Clean(UnitLevel("player"))
     local _, class = UnitClass("player")
-    r.class = class
+    r.class = WC.Clean(class)
     local _, race = UnitRace("player")
-    r.race = race
-    r.faction = UnitFactionGroup and (UnitFactionGroup("player")) or nil
+    r.race = WC.Clean(race)
+    r.faction = UnitFactionGroup and WC.Clean((UnitFactionGroup("player"))) or nil
     local version, build = GetBuildInfo()
-    r.client = { version = version, build = build }
+    r.client = { version = WC.Clean(version), build = WC.Clean(build) }
 end
 
 function readers.money(r)
-    r.money = GetMoney and GetMoney() or nil
-    r.xp = UnitXP and UnitXP("player") or nil
-    r.xpMax = UnitXPMax and UnitXPMax("player") or nil
-    r.rested = GetXPExhaustion and GetXPExhaustion() or 0
+    r.money = GetMoney and WC.Clean(GetMoney()) or nil
+    r.xp = UnitXP and WC.Clean(UnitXP("player")) or nil
+    r.xpMax = UnitXPMax and WC.Clean(UnitXPMax("player")) or nil
+    r.rested = GetXPExhaustion and WC.Clean(GetXPExhaustion()) or 0
 end
 
 function readers.location(r)
@@ -173,7 +174,7 @@ function readers.location(r)
     else
         r.location = map and { map = map } or nil
     end
-    r.hearth = GetBindLocation and GetBindLocation() or nil
+    r.hearth = GetBindLocation and WC.Clean(GetBindLocation()) or nil
 end
 
 -- The Hearthstone (item 6948): is one in the bags, and when is it ready. Read-only; a missing API leaves its key out.
@@ -182,15 +183,18 @@ end
 local HEARTHSTONE, GCD_MAX = 6948, 2
 function readers.hearth(r)
     r.hearthHave = nil
-    if GetItemCount then r.hearthHave = (GetItemCount(HEARTHSTONE) or 0) > 0 end
+    if GetItemCount then
+        local n = WC.Clean(GetItemCount(HEARTHSTONE))
+        r.hearthHave = type(n) == "number" and n > 0 or nil
+    end
     r.hearthReadyIn = nil
     if GetItemCooldown and GetTime then
         local start, duration = GetItemCooldown(HEARTHSTONE)
-        start, duration = tonumber(start), tonumber(duration)
+        start, duration = tonumber(WC.Clean(start)), tonumber(WC.Clean(duration))
         if start and duration then
             if duration > GCD_MAX then r.hearthCooldown = math.floor(duration + 0.5) end
             local left = 0
-            if start > 0 and duration > GCD_MAX then left = math.ceil(start + duration - GetTime()) end
+            if start > 0 and duration > GCD_MAX then left = math.ceil(start + duration - WC.GameTime()) end
             r.hearthReadyIn = left > 0 and left or 0
         end
     end
@@ -214,20 +218,20 @@ end
 -- One container: { size, items = { [slot] = { id, count } } }.
 local function read_bag(bag)
     local size
-    if C_Container and C_Container.GetContainerNumSlots then size = C_Container.GetContainerNumSlots(bag)
-    elseif GetContainerNumSlots then size = GetContainerNumSlots(bag) end
-    if not size or size <= 0 then return nil end
+    if C_Container and C_Container.GetContainerNumSlots then size = WC.Clean(C_Container.GetContainerNumSlots(bag))
+    elseif GetContainerNumSlots then size = WC.Clean(GetContainerNumSlots(bag)) end
+    if type(size) ~= "number" or size <= 0 then return nil end
     local items = {}
     for slot = 1, size do
         local id, count, link
         if C_Container and C_Container.GetContainerItemInfo then
             local info = C_Container.GetContainerItemInfo(bag, slot)
-            if info then id, count, link = info.itemID, info.stackCount, info.hyperlink end
+            if type(info) == "table" then id, count, link = WC.Clean(info.itemID), WC.Clean(info.stackCount), WC.Clean(info.hyperlink) end
         elseif GetContainerItemID then
-            id = GetContainerItemID(bag, slot)
+            id = WC.Clean(GetContainerItemID(bag, slot))
             if id and GetContainerItemInfo then
                 local _, n, _, _, _, _, l = GetContainerItemInfo(bag, slot) -- icon, count, locked, quality, readable, lootable, link
-                count, link = n, l
+                count, link = WC.Clean(n), WC.Clean(l)
             end
         end
         if id then
@@ -296,9 +300,9 @@ function readers.quests(r)
     local Q = C_QuestLog
     local count, countPath
     if Q and type(Q.GetNumQuestLogEntries) == "function" then
-        count, countPath = qcall(Q.GetNumQuestLogEntries), "modern"
+        count, countPath = WC.Clean(qcall(Q.GetNumQuestLogEntries)), "modern"
     elseif type(GetNumQuestLogEntries) == "function" then
-        count, countPath = qcall(GetNumQuestLogEntries), "legacy"
+        count, countPath = WC.Clean(qcall(GetNumQuestLogEntries)), "legacy"
     end
     local probe = probe_of(r)
     if type(count) ~= "number" then
@@ -312,19 +316,20 @@ function readers.quests(r)
         local title, level, isHeader, complete, failed, id, suggested
         if Q and type(Q.GetInfo) == "function" then
             local info = qcall(Q.GetInfo, i)
-            if type(info) == "table" then title, level, isHeader, id = info.title, info.level, info.isHeader, info.questID; suggested = info.suggestedGroup end
+            if type(info) == "table" then title, level, isHeader, id = WC.Clean(info.title), WC.Clean(info.level), WC.Clean(info.isHeader), WC.Clean(info.questID); suggested = WC.Clean(info.suggestedGroup) end
         elseif type(GetQuestLogTitle) == "function" then
             local ok, t, lv, sg, header, _, isComplete, _, qid = pcall(GetQuestLogTitle, i)
             if ok then
-                title, level, isHeader, id, suggested = t, lv, header, qid, sg
+                title, level, isHeader, id, suggested = WC.Clean(t), WC.Clean(lv), WC.Clean(header), WC.Clean(qid), WC.Clean(sg)
+                isComplete = WC.Clean(isComplete)
                 if isComplete == 1 or isComplete == true then complete = true end
                 if isComplete == -1 then failed = true end
             end
         end
         if not isHeader and id then
             if Q then
-                if qcall(Q.ReadyForTurnIn, id) or qcall(Q.IsComplete, id) then complete = true end
-                if qcall(Q.IsFailed, id) then failed = true end
+                if WC.Clean(qcall(Q.ReadyForTurnIn, id)) or WC.Clean(qcall(Q.IsComplete, id)) then complete = true end
+                if WC.Clean(qcall(Q.IsFailed, id)) then failed = true end
             end
             local q = { id = id, title = title, level = level }
             local elite, group = elite_of(id, suggested)
@@ -337,21 +342,23 @@ function readers.quests(r)
             if type(list_o) == "table" then
                 objPath = "modern"
                 for _, ob in ipairs(list_o) do
-                    local o = { text = ob.text, done = ob.finished and true or false }
-                    if type(ob.numRequired) == "number" and ob.numRequired > 0 then
-                        o.have, o.need = ob.numFulfilled or 0, ob.numRequired
-                    elseif type(ob.text) == "string" then
-                        local have, need = ob.text:match("(%d+)%s*/%s*(%d+)")
+                    local text, required = WC.Clean(ob.text), WC.Clean(ob.numRequired)
+                    local o = { text = text, done = WC.Clean(ob.finished) and true or false }
+                    if type(required) == "number" and required > 0 then
+                        o.have, o.need = WC.Clean(ob.numFulfilled) or 0, required
+                    elseif type(text) == "string" then
+                        local have, need = text:match("(%d+)%s*/%s*(%d+)")
                         if have then o.have, o.need = tonumber(have), tonumber(need) end
                     end
                     objs[#objs + 1] = o
                 end
             elseif type(GetNumQuestLeaderBoards) == "function" and type(GetQuestLogLeaderBoard) == "function" then
                 if objPath == -1 then objPath = "legacy" end
-                for j = 1, qcall(GetNumQuestLeaderBoards, i) or 0 do
+                for j = 1, tonumber(WC.Clean(qcall(GetNumQuestLeaderBoards, i))) or 0 do
                     local ok, text, _, done = pcall(GetQuestLogLeaderBoard, j, i)
                     if ok then
-                        local o = { text = text, done = done and true or false }
+                        text = WC.Clean(text)
+                        local o = { text = text, done = WC.Clean(done) and true or false }
                         if type(text) == "string" then
                             local have, need = text:match("(%d+)%s*/%s*(%d+)")
                             if have then o.have, o.need = tonumber(have), tonumber(need) end
@@ -420,10 +427,11 @@ function readers.questpoi(r)
                 if ok then map, x, y = a, b, c end
             end
             if type(map) == "table" then map, x, y = map.mapID, map.x, map.y end
+            map, x, y = WC.Clean(map), WC.Clean(x), WC.Clean(y)
             if not map and pmap and type(Q.GetNextWaypointForMap) == "function" then
                 local ok, a, b = pcall(Q.GetNextWaypointForMap, id, pmap)
                 if ok then
-                    if type(a) == "table" then x, y = a.x, a.y else x, y = a, b end
+                    if type(a) == "table" then x, y = WC.Clean(a.x), WC.Clean(a.y) else x, y = WC.Clean(a), WC.Clean(b) end
                     map = pmap
                 end
             end
@@ -435,7 +443,7 @@ function readers.questpoi(r)
         if not found[id] and hasLegacy and pmap then
             local ok, _, x, y, obj = pcall(QuestPOIGetIconInfo, id)
             if ok then
-                put(id, pmap, x, y, obj)
+                put(id, pmap, WC.Clean(x), WC.Clean(y), WC.Clean(obj))
                 if found[id] then probe.poi.legacy = probe.poi.legacy + 1 end
             end
         end
@@ -466,12 +474,16 @@ function readers.completed(r)
         set = GetQuestsCompleted()
     elseif C_QuestLog and C_QuestLog.GetAllCompletedQuestIDs then
         set = {}
-        for _, id in ipairs(C_QuestLog.GetAllCompletedQuestIDs() or {}) do set[id] = true end
+        local list = C_QuestLog.GetAllCompletedQuestIDs()
+        for _, id in ipairs(type(list) == "table" and list or {}) do
+            id = WC.Clean(id)
+            if id ~= nil then set[id] = true end
+        end
     end
     if type(set) ~= "table" then return end -- the client offers none: leave the field out
     local ids = {}
     for id, v in pairs(set) do
-        if v and type(id) == "number" then ids[#ids + 1] = id end
+        if WC.Clean(v) and type(id) == "number" then ids[#ids + 1] = id end
     end
     table.sort(ids)
     r.completedQuests = ids
@@ -795,14 +807,14 @@ end
 local function spellbook_modern(ids, seen)
     local SC = C_SpellBook
     local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
-    for line = 1, SC.GetNumSpellBookSkillLines() or 0 do
+    for line = 1, tonumber(WC.Clean(SC.GetNumSpellBookSkillLines())) or 0 do
         local li = SC.GetSpellBookSkillLineInfo(line)
-        if li and not li.offSpecID then
-            local first = li.itemIndexOffset or 0
-            for index = first + 1, first + (li.numSpellBookItems or 0) do
+        if type(li) == "table" and not WC.Clean(li.offSpecID) then
+            local first = tonumber(WC.Clean(li.itemIndexOffset)) or 0
+            for index = first + 1, first + (tonumber(WC.Clean(li.numSpellBookItems)) or 0) do
                 if #ids >= MAX_SPELLS then return end
                 local info = SC.GetSpellBookItemInfo(index, bank)
-                if info and not info.isOffSpec and info.itemType == 1 then
+                if type(info) == "table" and not WC.Clean(info.isOffSpec) and WC.Clean(info.itemType) == 1 then
                     local id = tonumber(WC.Clean(info.spellID))
                     if id and not seen[id] then seen[id] = true; ids[#ids + 1] = id end
                 end
@@ -875,8 +887,10 @@ end
 
 function readers.reputations(r)
     local list = {}
-    for i = 1, GetNumFactions and GetNumFactions() or 0 do
+    for i = 1, GetNumFactions and tonumber(WC.Clean(GetNumFactions())) or 0 do
         local name, _, standing, bmin, bmax, value, _, _, header, _, hasRep = GetFactionInfo(i)
+        name, standing, bmin, bmax, value = WC.Clean(name), WC.Clean(standing), WC.Clean(bmin), WC.Clean(bmax), WC.Clean(value)
+        header, hasRep = WC.Clean(header), WC.Clean(hasRep)
         if name and (not header or hasRep) then
             list[#list + 1] = { faction = name, standing = standing, value = value, min = bmin, max = bmax }
         end
@@ -923,8 +937,9 @@ local function read_recipes(r, profession, count, info, link, reagents)
         if #out >= MAX_RECIPES then break end
         if WC.SeenRaw and i <= 3 then WC.SeenRaw("tradeskill", "GetTradeSkillInfo", info(i, true)) end
         local name, kind = info(i)
+        name, kind = WC.Clean(name), WC.Clean(kind)
         if type(name) == "string" and kind ~= "header" and kind ~= "subheader" then
-            local e = recipe_entry(name, kind, link and link(i))
+            local e = recipe_entry(name, kind, link and WC.Clean(link(i)))
             if reagents then
                 local ok, list = pcall(reagents, i)
                 if ok then e.reagents = list
@@ -946,9 +961,9 @@ local function read_modern_recipes(r)
     local profession
     if T.GetBaseProfessionInfo then
         local p = T.GetBaseProfessionInfo()
-        profession = type(p) == "table" and (p.professionName or p.parentProfessionName) or nil
+        profession = type(p) == "table" and (WC.Clean(p.professionName) or WC.Clean(p.parentProfessionName)) or nil
     end
-    if not profession and T.GetTradeSkillLine then profession = T.GetTradeSkillLine() end
+    if not profession and T.GetTradeSkillLine then profession = WC.Clean(T.GetTradeSkillLine()) end
     if T.GetBaseProfessionInfo then
         local p = T.GetBaseProfessionInfo()
         if type(p) == "table" then
@@ -1013,8 +1028,8 @@ end
 function readers.tradeskill(r)
     if GetNumTradeSkills and GetTradeSkillLine then
         if IsTradeSkillLinked and IsTradeSkillLinked() then return end -- someone else's list
-        local name = GetTradeSkillLine()
-        local n = GetNumTradeSkills() or 0
+        local name = WC.Clean(GetTradeSkillLine())
+        local n = tonumber(WC.Clean(GetNumTradeSkills())) or 0
         if n > 0 or not (C_TradeSkillUI and C_TradeSkillUI.GetAllRecipeIDs) then
             read_recipes(r, name, n,
                 function(i, raw)
@@ -1029,9 +1044,9 @@ function readers.tradeskill(r)
 end
 
 function readers.craft(r)
-    local name = GetCraftDisplaySkillLine and GetCraftDisplaySkillLine()
-    if (not name or name == "") and GetCraftName then name = GetCraftName() end
-    read_recipes(r, name, GetNumCrafts and GetNumCrafts(),
+    local name = GetCraftDisplaySkillLine and WC.Clean(GetCraftDisplaySkillLine())
+    if (not name or name == "") and GetCraftName then name = WC.Clean(GetCraftName()) end
+    read_recipes(r, name, GetNumCrafts and tonumber(WC.Clean(GetNumCrafts())),
         function(i, raw)
             if raw then return GetCraftInfo(i) end
             local n, _, k = GetCraftInfo(i); return n, k
@@ -1048,7 +1063,7 @@ function WC.CaptureFlush()
     scheduled = false
     timer:SetScript("OnUpdate", nil)
     if not enabled() then dirty = {}; return false end
-    if InCombatLockdown and InCombatLockdown() then return false end -- PLAYER_REGEN_ENABLED flushes
+    if WC.ReadsBlocked() then return false end -- PLAYER_REGEN_ENABLED or ENCOUNTER_END flushes
     local r = record()
     if not r then return false end
     local any = false
@@ -1078,7 +1093,7 @@ end
 
 local function schedule()
     if scheduled then return end
-    if InCombatLockdown and InCombatLockdown() then return end
+    if WC.ReadsBlocked() then return end
     scheduled, waited = true, 0
     timer:SetScript("OnUpdate", tick)
 end
@@ -1127,7 +1142,7 @@ local windowOpen = {}
 
 local frame = CreateFrame("Frame")
 for ev in pairs(EVENTS) do pcall(frame.RegisterEvent, frame, ev) end -- a client without an event just skips it
-for _, ev in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "TRADE_SKILL_CLOSE", "CRAFT_CLOSE", "PLAYER_REGEN_ENABLED",
+for _, ev in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "TRADE_SKILL_CLOSE", "CRAFT_CLOSE", "PLAYER_REGEN_ENABLED", "ENCOUNTER_END",
     "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", "GET_ITEM_INFO_RECEIVED" }) do
     pcall(frame.RegisterEvent, frame, ev)
 end
@@ -1154,7 +1169,7 @@ frame:SetScript("OnEvent", function(_, event, a)
         windowOpen.tradeskill = false
     elseif event == "CRAFT_CLOSE" then
         windowOpen.craft = false
-    elseif event == "PLAYER_REGEN_ENABLED" then
+    elseif event == "PLAYER_REGEN_ENABLED" or event == "ENCOUNTER_END" then
         if next(dirty) then schedule() end
     else
         local part = WINDOW_PART[event]

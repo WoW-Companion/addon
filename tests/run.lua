@@ -4432,6 +4432,58 @@ cases[#cases + 1] = { "stats: nothing is written in combat; it is recorded when 
     clear_stats()
 end }
 
+cases[#cases + 1] = { "stats: a boss encounter or a dead player records nothing, raises no error, and the record follows ENCOUNTER_END", function()
+    fresh_client(nil)
+    stub_stats()
+    local secret = {}
+    issecretvalue = function(v) return v == secret end
+    IsEncounterInProgress = function() return true end
+    -- Death ends combat (InCombatLockdown is false); the client now hands out secret numbers.
+    UnitStat = function() return secret, secret end
+    GetCritChance = function() return secret end
+    COMBAT = false
+    Stub.fire(frames, "UNIT_STATS", "player")
+    Stub.fire(frames, "PLAYER_REGEN_ENABLED")
+    assert(WoWCompanionDB.stats == nil, "nothing recorded mid-encounter")
+    UnitStat = function(_, i) return 10 * i, 10 * i + 1 end
+    GetCritChance = function() return 5.04 end
+    IsEncounterInProgress = function() return false end
+    Stub.fire(frames, "ENCOUNTER_END")
+    assert(WoWCompanionDB.stats and WoWCompanionDB.stats.Thrall.str == 11, "recorded once the encounter ended")
+    WoWCompanionDB.stats = nil
+    Stub.fire(frames, "ENCOUNTER_END")
+    assert(WoWCompanionDB.stats == nil, "nothing pending, nothing written")
+    issecretvalue, IsEncounterInProgress = nil, nil
+    clear_stats()
+end }
+
+cases[#cases + 1] = { "stats: a secret value outside an encounter is left out of the record", function()
+    fresh_client(nil)
+    stub_stats()
+    local secret = {}
+    issecretvalue = function(v) return v == secret end
+    UnitArmor = function() return secret, secret end
+    UnitAttackPower = function() return secret, secret, secret end
+    local s = WoWCompanion.RecordStats()
+    assert(s.armor == nil and s.ap == nil and s.str == 11 and s.crit == 5, "only the readable stats are kept")
+    issecretvalue = nil
+    clear_stats()
+end }
+
+cases[#cases + 1] = { "stats: a dead player records nothing until the character is alive", function()
+    fresh_client(nil)
+    stub_stats()
+    local dead = true
+    UnitIsDeadOrGhost = function() return dead end
+    Stub.fire(frames, "PLAYER_EQUIPMENT_CHANGED")
+    assert(WoWCompanionDB.stats == nil, "no record while dead")
+    dead = false
+    Stub.fire(frames, "PLAYER_ALIVE")
+    assert(WoWCompanionDB.stats and WoWCompanionDB.stats.Thrall.str == 11, "recorded once alive")
+    UnitIsDeadOrGhost = nil
+    clear_stats()
+end }
+
 cases[#cases + 1] = { "stats: an API this client lacks is skipped silently", function()
     fresh_client(nil)
     stub_stats()
