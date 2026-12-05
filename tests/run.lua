@@ -8128,7 +8128,9 @@ cases[#cases + 1] = { "hide: removes the quest from HERE and the map badges, lis
     S = WC.PanelSections(7001, 50, 50)
     assert(not in_here(12) and not badge_quests(WC)[12], "live: gone from HERE and the map")
     assert(#S.hidden == 1 and S.hidden[1].id == 12)
-    WC.view.laterOpen = true
+    local closed = WC.PanelSectionRows(S, 7001, 50, 50)
+    for _, r in ipairs(closed) do assert(not r.unhideId, "the hidden group is closed by default") end
+    WC.view.hiddenOpen = true
     local rows = WC.PanelSectionRows(S, 7001, 50, 50)
     local text, unhide = {}, nil
     for _, r in ipairs(rows) do text[#text + 1] = r.text or "" if r.unhideId == 12 then unhide = r end end
@@ -8189,10 +8191,9 @@ cases[#cases + 1] = { "abandon: QUEST_REMOVED hides the quest, LATER says why, U
     assert(pp.hidden[10] == true)
     local S = WC.PanelSections(7001, 50, 50)
     local found
-    for _, l in ipairs(S.later) do
-        if l.text:find("Abandoned: hidden from the plan (unhide in Plan settings)", 1, true) then found = true end
-    end
-    assert(found, "LATER line")
+    for _, h in ipairs(S.hidden) do if h.id == 10 then found = true end end
+    for _, l in ipairs(S.later) do assert(l.id ~= 10, "no second line under LATER") end
+    assert(found, "listed once, in the hidden group")
     assert(#step_ns(WC, 10) == 0)
     WC.UnhideQuest(10)
     local n = step_ns(WC, 10)
@@ -9384,8 +9385,8 @@ cases[#cases + 1] = { "areas: badges, rings and lines recentre on the open steps
 end }
 
 -- Live adaptation: quests in the log that the plan does not know, placed from a stubbed client's quest map data.
-local function adapt_client(logged, poi)
-    local WC, restore = areas_client("areas5")
+local function adapt_client(logged, poi, file)
+    local WC, restore = areas_client(file or "areas5")
     local log = {}
     for id in pairs(logged) do log[#log + 1] = id end
     table.sort(log)
@@ -9397,7 +9398,7 @@ local function adapt_client(logged, poi)
         return out
     end
     for id, st in pairs(logged) do QUESTS[id] = st end
-    table.insert(WC.plan.areas[3].tasks, { kind = "hunt", label = "Kill more trolls", questIDs = { 302 }, n = 4, x = 71.0, y = 31.0 })
+    if not file then table.insert(WC.plan.areas[3].tasks, { kind = "hunt", label = "Kill more trolls", questIDs = { 302 }, n = 4, x = 71.0, y = 31.0 }) end
     return WC, restore
 end
 
@@ -9471,6 +9472,74 @@ cases[#cases + 1] = { "live adapt: a quest event recomputes, at most once a seco
     Stub.fire(frames, "QUEST_LOG_UPDATE")
     assert(adapt_task(WC, 9006) and #WC.plan.areas == 5)
     GetTime = nil
+    restore()
+end }
+
+local function live_route_client(n, extra)
+    local logged, poi = {}, {}
+    local spots = { { 10, 80 }, { 12, 82 }, { 14, 84 }, { 50, 50 }, { 52, 52 }, { 54, 50 }, { 90, 10 }, { 88, 12 }, { 86, 10 }, { 11, 86 } }
+    for i = 1, n do logged[9100 + i] = "active" poi[9100 + i] = spots[i] end
+    for id, st in pairs(extra or {}) do logged[id] = st end
+    return adapt_client(logged, poi, "emptylog")
+end
+
+cases[#cases + 1] = { "live route: an empty plan with ten quests on the map builds lettered areas nearest-first with tasks", function()
+    local WC, restore = live_route_client(10)
+    assert(#WC.plan.steps == 0 and WC.plan.areas == nil)
+    assert(WC.AdaptPlan() == 10)
+    local areas = WC.plan.areas
+    assert(WC.AreaViewOn(7001) and #areas == 3, #areas)
+    local letters, tasks = {}, 0
+    for _, a in ipairs(areas) do letters[#letters + 1] = a.id tasks = tasks + #a.tasks assert(a.name:find(" ", 1, true) and a.liveAdded) end
+    assert(table.concat(letters) == "ABC" and tasks == 10)
+    assert(areas[1].x < 20 and areas[1].y > 75, "the area nearest the player (5, 90) is A")
+    assert(areas[1].name:find(" ", 1, true) and WC.plan.liveRoute and WC.PlanAdapted())
+    local S = WC.PanelSections(7001, 5, 90)
+    assert(S.areas and S.areas.now and S.areas.now.area.id == "A", "the panel shows the area view")
+    assert(WC.AdaptPlan() == 10 and #WC.plan.areas == 3, "a second pass makes the same route")
+    restore()
+end }
+
+cases[#cases + 1] = { "live route: hidden quests are listed once, collapsed, and the plan's notice is kept", function()
+    local WC, restore = live_route_client(3)
+    assert(WC.plan.notice == "Quest data couldn't be read; plan may be stale")
+    WC.HideQuest(9101)
+    WC.AdaptPlan()
+    local S = WC.PanelSections(7001, 5, 90)
+    local n = 0
+    for _, l in ipairs(S.later) do if l.id == 9101 then n = n + 1 end end
+    assert(n == 0 and #S.hidden == 1)
+    local function count()
+        local heads, unhides = 0, 0
+        for _, r in ipairs(WC.PanelSectionRows(S, 7001, 5, 90)) do
+            if r.text and r.text:find("Hidden by you (1)", 1, true) then heads = heads + 1 end
+            if r.unhideId == 9101 then unhides = unhides + 1 end
+        end
+        return heads, unhides
+    end
+    local h, u = count()
+    assert(h == 1 and u == 0, "closed: one header, no rows")
+    WC.view.hiddenOpen = true
+    h, u = count()
+    assert(h == 1 and u == 1, "open: one header, one Unhide row")
+    WC.view.hiddenOpen = false
+    restore()
+end }
+
+cases[#cases + 1] = { "live route: quests that cannot be placed sit in one collapsed group", function()
+    local WC, restore = live_route_client(2, { [9201] = "active", [9202] = "active" })
+    C_QuestLog.GetTitleForQuestID = function(id) return "Quest " .. id end
+    for _, id in ipairs({ 9201, 9202 }) do
+        Stub.fire(frames, "QUEST_ACCEPTED", 1, id)
+    end
+    assert(WC.AdaptPlan() == 2)
+    local rows = WC.CantPlaceRows({}, 10)
+    assert(#rows == 1 and rows[1].text:find("Can't place (2)", 1, true), rows[1] and rows[1].text)
+    WC.view.cantPlaceOpen = true
+    rows = WC.CantPlaceRows({}, 10)
+    assert(#rows > 1 and rows[1].text:find("Can't place (2)", 1, true))
+    WC.view.cantPlaceOpen = false
+    for _, q in ipairs(WC.UnplannedQuests()) do assert(q.id == 9201 or q.id == 9202, "a placed quest is not unplanned") end
     restore()
 end }
 
