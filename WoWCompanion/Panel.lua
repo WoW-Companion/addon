@@ -705,6 +705,8 @@ function WC.Refresh()
     if meta and WC.PlanBehind() and (not WC.PlanLacksLive or WC.PlanLacksLive()) then -- only when a live quest is in no section
         advice = advice .. L.PLAN_BEHIND
         if WC.lagDismissed then f.title:SetText(f.title:GetText() .. L.PLAN_BEHIND_MARK) end
+    elseif meta and WC.plan and WC.plan.liveRoute then -- no usable areas in the plan: the route is made from the log alone
+        advice = advice .. L.PLAN_LIVE_ROUTE
     elseif meta and WC.PlanAdapted and WC.PlanAdapted() then -- every logged quest is placed: the plan follows the log
         advice = advice .. L.PLAN_ADAPTED
     end
@@ -735,7 +737,10 @@ function WC.Refresh()
         end
         if mode == "next" then extra = { extra[1], extra[2] } end
         if mode ~= "next" and WC.UnplannedRows then -- accepted quests no section holds yet
-            for _, r in ipairs(WC.UnplannedRows(collapsed, WC.PlayerLevel())) do extra[#extra + 1] = r end
+            for _, r in ipairs(WC.CantPlaceRows(collapsed, WC.PlayerLevel())) do extra[#extra + 1] = r end
+        end
+        if mode ~= "next" and WC.plan and WC.plan.notice then -- the plan's own word, one dim line under the header
+            table.insert(extra, 1, { kind = "line", text = WC.plan.notice, color = WC.COLORS.dim })
         end
         for i, r in ipairs(extra) do table.insert(rows, i, r) end
     elseif WC.HereRows then -- no plan: the "Here" card and "Also doing" sit above the digest rows

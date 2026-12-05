@@ -39,6 +39,11 @@ local function strip(p)
             end
         end
     end
+    if p.liveBuilt then -- the area list was made here: it goes with its areas
+        if p.areas and #p.areas == 0 then p.areas = nil end
+        p.liveBuilt = nil
+    end
+    p.liveRoute = nil
 end
 
 -- The quest ids the plan knows, in any section, after the live additions were dropped.
@@ -221,6 +226,51 @@ local function finisher(p, id, map, x, y)
     return best
 end
 
+-- True when the area view should be built from the quest log alone: the plan has no area for this map and either
+-- holds no steps or is a save behind.
+local function needs_route(p, map)
+    if WC.Setting("planView") == "steps" then return false end
+    for _, a in ipairs(WC.AreasFor(map) or {}) do
+        if a.map == map then return false end
+    end
+    return #(p.steps or {}) == 0 or p.behind == true
+end
+
+-- The ids of the quests the plan's own areas (not the live ones) already hold.
+local function area_ids(p)
+    local known = {}
+    for _, list in ipairs(area_lists(p)) do
+        for _, a in ipairs(list) do
+            for _, t in ipairs(a.tasks) do
+                for _, id in ipairs(t.questIDs or {}) do known[tonumber(id) or 0] = true end
+            end
+        end
+    end
+    return known
+end
+
+local function letter_of(i)
+    return i <= 26 and string.char(64 + i) or ("Z" .. (i - 25))
+end
+
+-- A route made wholly here: the area nearest the player goes first, and the letters follow the order.
+local function order_route(list, map)
+    if WC.PlayerPos then
+        local pm, px, py = WC.PlayerPos()
+        if pm == map and px and py and #list > 1 then
+            local best, bestD
+            for i, a in ipairs(list) do
+                if a.map == map then
+                    local d = yards(map, px, py, a.x, a.y)
+                    if not bestD or d < bestD then best, bestD = i, d end
+                end
+            end
+            if best and best > 1 then table.insert(list, 1, table.remove(list, best)) end
+        end
+    end
+    for i, a in ipairs(list) do a.id = letter_of(i) end
+end
+
 -- One pass: drops the last pass's additions, then places every quest in the log the plan does not know.
 -- Returns the number of quests placed. Never raises.
 function WC.AdaptPlan()
@@ -229,11 +279,25 @@ function WC.AdaptPlan()
     local ok, n = pcall(function()
         strip(p)
         p.adapted = {}
-        if not WC.AreaViewOn() then return 0 end
         local map = C_Map and C_Map.GetBestMapForUnit and WC.Clean(C_Map.GetBestMapForUnit("player"))
         if type(map) ~= "number" then return 0 end
-        local known, placed = known_ids(p), 0
-        for _, id in ipairs(log_ids()) do
+        local route = needs_route(p, map)
+        if not (route or WC.AreaViewOn()) then return 0 end
+        if route and not p.areas then p.areas, p.liveBuilt = {}, true end
+        local known, placed = route and area_ids(p) or known_ids(p), 0
+        local ids = log_ids()
+        if route then -- nearest to the player first, so the route's areas are made in that order
+            local pm, px, py
+            if WC.PlayerPos then pm, px, py = WC.PlayerPos() end
+            local far, key = 1e12, {}
+            for _, id in ipairs(ids) do
+                local x, y = client_spot(id, map)
+                if not x then x, y = runtime_spot(id, map) end
+                key[id] = (x and pm == map and px) and yards(map, px, py, x, y) or far
+            end
+            table.sort(ids, function(a, b) if key[a] ~= key[b] then return key[a] < key[b] end return a < b end)
+        end
+        for _, id in ipairs(ids) do
             local st = WC.PlanQuestState(id)
             if not known[id] and (st == "active" or st == "ready") and not WC.QuestHidden(id) then
                 p.adapted[id] = true -- lets the level, elite and hidden rules read this quest while it is judged
@@ -275,6 +339,9 @@ function WC.AdaptPlan()
                 end
             end
         end
+        if p.liveBuilt and p.areas and #p.areas == 0 then p.areas, p.liveBuilt = nil, nil end -- nothing placed: no empty view
+        if route and p.liveBuilt and p.areas then order_route(p.areas, map) end
+        p.liveRoute = route and placed > 0 or nil
         return placed
     end)
     if not ok then
