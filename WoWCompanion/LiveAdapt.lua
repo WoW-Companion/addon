@@ -11,7 +11,7 @@ WC.ADAPT_JOIN = 2       -- a spot joins an area within this many of the area's r
 local NEW_AREA_YARDS = 150
 
 local function now()
-    return GetTime and GetTime() or os.time()
+    return WC.GameTime()
 end
 
 -- Every distinct area list of the plan: the run's areas and each trip zone's own.
@@ -66,9 +66,10 @@ local function log_ids()
     local out = {}
     if not (q and type(q.GetNumQuestLogEntries) == "function" and type(q.GetInfo) == "function") then return out end
     local ok, n = pcall(q.GetNumQuestLogEntries)
-    for i = 1, ok and tonumber(n) or 0 do
+    n = WC.Clean(n)
+    for i = 1, ok and type(n) == "number" and n or 0 do
         local ok2, info = pcall(q.GetInfo, i)
-        local id = ok2 and type(info) == "table" and not info.isHeader and tonumber(info.questID)
+        local id = ok2 and type(info) == "table" and not WC.Clean(info.isHeader) and tonumber(WC.Clean(info.questID))
         if id and id > 0 then out[#out + 1] = id end
     end
     table.sort(out)
@@ -163,7 +164,7 @@ end
 
 local function zone_name(map)
     local ok, info = pcall(function() return C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(map) end)
-    local name = ok and type(info) == "table" and info.name
+    local name = ok and type(info) == "table" and WC.Clean(info.name)
     return type(name) == "string" and name ~= "" and WC.Clean(name) or L.AREA_LIVE_ZONE
 end
 
@@ -229,8 +230,8 @@ function WC.AdaptPlan()
         strip(p)
         p.adapted = {}
         if not WC.AreaViewOn() then return 0 end
-        local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
-        if not map then return 0 end
+        local map = C_Map and C_Map.GetBestMapForUnit and WC.Clean(C_Map.GetBestMapForUnit("player"))
+        if type(map) ~= "number" then return 0 end
         local known, placed = known_ids(p), 0
         for _, id in ipairs(log_ids()) do
             local st = WC.PlanQuestState(id)

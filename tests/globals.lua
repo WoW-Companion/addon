@@ -19,7 +19,7 @@ for name in ([[
     UIDropDownMenu_SetWidth UIDropDownMenu_SetText UIDropDownMenu_Initialize UIDropDownMenu_CreateInfo UIDropDownMenu_AddButton
     ChatEdit_InsertLink InterfaceOptions_AddCategory InterfaceOptionsFrame_OpenToCategory
     QuestMapFrame_OpenToQuestDetails QuestLog_OpenToQuest SelectQuestLogEntry OpenWorldMap
-    IsShiftKeyDown IsControlKeyDown IsMetaKeyDown IsIndoors InCombatLockdown GetCursorPosition GetScreenHeight GetCVar
+    IsEncounterInProgress IsShiftKeyDown IsControlKeyDown IsMetaKeyDown IsIndoors InCombatLockdown GetCursorPosition GetScreenHeight GetCVar
     GetBuildInfo GetAddOnMetadata GetAddOnInfo GetRealmName GetZoneText GetMinimapShape GetPlayerFacing GetBindingKey GetBindLocation GetItemCount GetItemCooldown
     GetFileIDFromPath
     UnitName UnitLevel UnitClass UnitRace UnitFactionGroup UnitExists UnitGUID UnitReaction UnitOnTaxi UnitInVehicle UnitIsDeadOrGhost IsInInstance UnitXP UnitXPMax UnitStat UnitArmor UnitAttackPower
@@ -46,6 +46,8 @@ for name in ([[
     NumTaxiNodes TaxiNodePosition TaxiNodeName TaxiNodeGetType
     TRADE_SKILLS SECONDARY_SKILLS
 ]]):gmatch("%S+") do allowed[name] = true end
+
+M.allowed = allowed -- the secret-value test builds its client getters from this list
 
 local function bytecode(file)
     local h = assert(io.popen('luajit -bl "' .. file .. '" 2>&1'))

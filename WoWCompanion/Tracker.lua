@@ -78,7 +78,7 @@ function WC.RefreshTracker()
         return
     end
     WC.StyleText(f.label)
-    local who = UnitName("player")
+    local who = WC.PlayerName()
     f.label:SetText(WC.SafeText(WC.TrackerText(WoWCompanionDigest, who, time(), WC.OwnCapturedAt(who))))
     if WC.CombatHides("tracker") then
         -- Held hidden by combat: remember to bring it back when combat ends.

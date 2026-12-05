@@ -135,6 +135,7 @@ function WC.UnspentTalentPoints()
     for i = 1, 2 do
         if type(fns[i]) == "function" then
             local ok, n = pcall(fns[i])
+            n = WC.Clean(n)
             if ok and type(n) == "number" then return math.max(0, math.floor(n)) end
         end
     end
@@ -172,17 +173,19 @@ end
 function WC.DifficultyColor(level, playerLevel)
     level = tonumber(level)
     if not level then return WC.COLORS.gold end
-    playerLevel = playerLevel or (UnitLevel and UnitLevel("player"))
+    playerLevel = playerLevel or (WC.PlayerLevel())
     if not playerLevel and GetQuestDifficultyColor then
         local c = GetQuestDifficultyColor(level)
-        if type(c) == "table" and c.r then return { c.r, c.g, c.b } end
+        local r, g, b = type(c) == "table" and WC.Clean(c.r), type(c) == "table" and WC.Clean(c.g), type(c) == "table" and WC.Clean(c.b)
+        if type(r) == "number" and type(g) == "number" and type(b) == "number" then return { r, g, b } end
     end
     if not playerLevel then return WC.COLORS.gold end
     local diff = level - playerLevel
     if diff >= 5 then return { 1, 0.1, 0.1 } end -- red: much harder
     if diff >= 3 then return { 1, 0.5, 0.25 } end -- orange
     if diff >= -2 then return { 1, 1, 0 } end -- yellow: even
-    local green = (GetQuestGreenRange and GetQuestGreenRange()) or 8
+    local green = GetQuestGreenRange and WC.Clean(GetQuestGreenRange())
+    if type(green) ~= "number" then green = 8 end
     if -diff <= green then return { 0.25, 0.75, 0.25 } end
     return { 0.62, 0.62, 0.62 } -- grey: trivial
 end
@@ -192,9 +195,10 @@ function WC.QuestLevel(questID)
     local q = C_QuestLog
     if not (q and type(q.GetLogIndexForQuestID) == "function" and type(q.GetInfo) == "function") then return nil end
     local ok, idx = pcall(q.GetLogIndexForQuestID, questID)
+    idx = WC.Clean(idx)
     if not ok or not idx then return nil end
     local ok2, info = pcall(q.GetInfo, idx)
-    local lvl = ok2 and type(info) == "table" and tonumber(info.level)
+    local lvl = ok2 and type(info) == "table" and tonumber(WC.Clean(info.level))
     return lvl and lvl > 0 and lvl or nil
 end
 
@@ -337,7 +341,7 @@ function WC.QuestEntryRows(line, quest, collapsed, playerLevel, opts)
         if npc then out[#out + 1] = { kind = "status", indent = 2, text = string.format(L.TURN_IN_TO, npc), color = WC.COLORS.grey } end
     elseif kind == "pickup" and npc then
         local zone = line.zone and plain(line.zone) or nil
-        local here = GetZoneText and GetZoneText() or nil
+        local here = GetZoneText and WC.Clean(GetZoneText()) or nil
         local t = (zone and zone ~= here) and string.format(L.PICK_UP_FROM_IN, npc, zone) or string.format(L.PICK_UP_FROM, npc)
         out[#out + 1] = { kind = "status", indent = 2, text = t, color = WC.COLORS.grey }
     end
@@ -397,7 +401,7 @@ end
 
 -- The class icon for the training entry, from the client's own art ("ClassIcon_<CLASS>"), else the talent icon.
 local function class_icon()
-    local token = UnitClass and select(2, UnitClass("player"))
+    local token = UnitClass and WC.Clean(select(2, UnitClass("player")))
     if type(token) == "string" and token:match("^%u+$") then return "Interface\\Icons\\ClassIcon_" .. token end
     return WC.ICONS.talent
 end
@@ -442,9 +446,11 @@ end
 local function quality_color(itemID)
     if not (itemID and GetItemInfo and GetItemQualityColor) then return nil end
     local ok, _, _, quality = pcall(GetItemInfo, itemID)
+    quality = WC.Clean(quality)
     if not ok or type(quality) ~= "number" then return nil end
     local r, g, b = GetItemQualityColor(quality)
-    return r and { r, g, b } or nil
+    r, g, b = WC.Clean(r), WC.Clean(g), WC.Clean(b)
+    return type(r) == "number" and type(g) == "number" and type(b) == "number" and { r, g, b } or nil
 end
 
 -- Which template a section's lines use, by section id.
@@ -619,7 +625,7 @@ function WC.OwnCapturedAt(player)
     if type(ForeverScribeDB) ~= "table" then return nil end
     local kept = disk_capture[player]
     if kept == nil then
-        kept = WC.CapturedAt(ForeverScribeDB, player, GetRealmName and GetRealmName()) or false
+        kept = WC.CapturedAt(ForeverScribeDB, player, WC.RealmName()) or false
         disk_capture[player] = kept
     end
     return kept or nil
@@ -643,7 +649,7 @@ function WC.RenderDigest(d, now, player, collapsed, show, captured)
     local age = math.max(0, now - (tonumber(d.generated) or 0))
     local header = string.format(L.DIGEST_HEADER, plain(d.character or player), WC.FormatClock(tonumber(d.generated) or 0), WC.FormatAge(age))
 
-    local plevel = UnitLevel and UnitLevel("player") or nil
+    local plevel = WC.PlayerLevel()
     local out = {}
     WC.whyByQuest = {}
     local found = { training = {}, upgrade = {} } -- what the chip row counts; see WC.BuildChips

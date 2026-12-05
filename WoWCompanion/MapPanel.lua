@@ -145,6 +145,7 @@ function WC.PlanYards(steps)
         if prev and prev.map == s.map then
             local w, h
             if C_Map and C_Map.GetMapWorldSize then w, h = C_Map.GetMapWorldSize(s.map) end
+            w, h = WC.Clean(w), WC.Clean(h)
             if not (type(w) == "number" and type(h) == "number" and w > 0 and h > 0) then return nil end
             local mw, mh = WC.MapYards(s.map)
             total = total + (WC.PlanDistance(prev.x, prev.y, s.x, s.y, mw, mh))
@@ -291,7 +292,8 @@ end
 
 local function zone_name(id)
     local ok, info = pcall(function() return C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(id) end)
-    if ok and type(info) == "table" and type(info.name) == "string" and info.name ~= "" then return info.name end
+    local name = ok and type(info) == "table" and WC.Clean(info.name)
+    if type(name) == "string" and name ~= "" then return name end
     return "#" .. tostring(id)
 end
 

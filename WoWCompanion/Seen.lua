@@ -203,21 +203,22 @@ function WC.SeenReadTrainer()
     if not list then return false end
     local rec = { offers = {}, capturedAt = time() }
     fill_npc(rec, g)
-    for i = 1, math.min(GetNumTrainerServices() or 0, WC.SEEN_OFFER_CAP) do
+    for i = 1, math.min(tonumber(WC.Clean(GetNumTrainerServices())) or 0, WC.SEEN_OFFER_CAP) do
         WC.SeenRaw("trainer", "GetTrainerServiceInfo", GetTrainerServiceInfo(i))
         local name, rank, state, icon = WC.SeenClassifyService(GetTrainerServiceInfo(i))
         if name then
             local o = { name = name, rank = rank, state = state, icon = icon }
             if GetTrainerServiceCost then
-                local cost = GetTrainerServiceCost(i)
+                local cost = WC.Clean(GetTrainerServiceCost(i))
                 if type(cost) == "number" then o.cost = cost end
             end
             if GetTrainerServiceLevelReq then
-                local lvl = GetTrainerServiceLevelReq(i)
+                local lvl = WC.Clean(GetTrainerServiceLevelReq(i))
                 if type(lvl) == "number" and lvl > 0 then o.level = lvl end
             end
             if GetTrainerServiceSkillReq then
                 local skill, level = GetTrainerServiceSkillReq(i)
+                skill, level = WC.Clean(skill), WC.Clean(level)
                 if type(skill) == "string" and skill ~= "" then
                     o.skill = skill
                     if type(level) == "number" then o.skillLevel = level end
@@ -226,6 +227,7 @@ function WC.SeenReadTrainer()
             if GetTrainerServiceItemLink then
                 local ok, l = pcall(GetTrainerServiceItemLink, i)
                 if not ok then WC.SeenError("trainer", l) l = nil end
+                l = WC.Clean(l)
                 WC.SeenRaw("trainerlink", "GetTrainerServiceItemLink", l)
                 if type(l) == "number" then o.spell = l else o.spell = spell_id(l) or item_id(l) end
             end
@@ -242,8 +244,8 @@ end
 -- GetMerchantItemInfo (name, texture, price, quantity, numAvailable, isUsable, extendedCost). The vendor is always
 -- saved, whatever fails; every item is read on its own, and every page (the API is index-based).
 local function merchant_count()
-    if C_MerchantFrame and C_MerchantFrame.GetNumItems then return C_MerchantFrame.GetNumItems() end
-    if GetMerchantNumItems then return GetMerchantNumItems() end
+    if C_MerchantFrame and C_MerchantFrame.GetNumItems then return WC.Clean(C_MerchantFrame.GetNumItems()) end
+    if GetMerchantNumItems then return WC.Clean(GetMerchantNumItems()) end
     error("no merchant item count API")
 end
 
@@ -282,7 +284,7 @@ local function merchant_item(i)
         error("no merchant item info API")
     end
     if type(info) ~= "table" then error("merchant item info is " .. type(info)) end
-    if info.price ~= nil or info.name ~= nil or info.stackCount ~= nil then
+    if WC.Clean(info.price) ~= nil or WC.Clean(info.name) ~= nil or WC.Clean(info.stackCount) ~= nil then
         price, qty, avail, ext = info.price, info.stackCount, info.numAvailable, info.hasExtendedCost
         id = tonumber(WC.Clean(info.itemID)) or item_id(WC.Clean(info.itemLink))
     else
@@ -298,6 +300,7 @@ local function merchant_item(i)
         local link
         if GetMerchantItemLink then link = GetMerchantItemLink(i)
         elseif C_MerchantFrame and C_MerchantFrame.GetItemLink then link = C_MerchantFrame.GetItemLink(i) end
+        link = WC.Clean(link)
         id = item_id(WC.Clean(link))
     end
     if not id then return nil end
@@ -406,10 +409,10 @@ local function zone_pos(cmap, px, py)
     end
     if not (C_Map.GetWorldPosFromMapPos and C_Map.GetMapPosFromWorldPos and CreateVector2D) then return nil end
     local wc, wpos = C_Map.GetWorldPosFromMapPos(cmap, CreateVector2D(px, py))
-    if wpos == nil then return nil end
+    if type(wpos) ~= "table" then return nil end
     local zpos = C_Map.GetMapPosFromWorldPos(WC.Clean(wc), wpos, zmap)
     if type(zpos) ~= "table" then return nil end
-    local zx, zy = zpos.x, zpos.y
+    local zx, zy = WC.Clean(zpos.x), WC.Clean(zpos.y)
     if zx == nil and zpos.GetXY then zx, zy = zpos:GetXY() end
     zx, zy = node_xy(zx, zy)
     if zx and zy and zx >= 0 and zx <= 100 and zy >= 0 and zy <= 100 then return zmap, zx, zy end
@@ -444,7 +447,7 @@ local function read_nodes(map)
                     local pos = n.position
                     local px, py
                     if type(pos) == "table" then
-                        px, py = pos.x, pos.y
+                        px, py = WC.Clean(pos.x), WC.Clean(pos.y)
                         if px == nil and pos.GetXY then px, py = pos:GetXY() end
                     end
                     add(n.nodeID, n.name, px, py, n.state, px, py)
@@ -452,7 +455,7 @@ local function read_nodes(map)
             end
         end
     elseif NumTaxiNodes and TaxiNodeName and TaxiNodeGetType then
-        for i = 1, math.min(tonumber(NumTaxiNodes()) or 0, 200) do
+        for i = 1, math.min(tonumber(WC.Clean(NumTaxiNodes())) or 0, 200) do
             local x, y
             if TaxiNodePosition then x, y = TaxiNodePosition(i) end
             add(i, TaxiNodeName(i), x, y, TaxiNodeGetType(i))
@@ -464,8 +467,9 @@ end
 -- Taxi window, second part: the character's known flight points, under characters[<key>].flightPoints.
 function WC.SeenReadFlightPoints()
     if not (WC.db and WC.Setting("recordCharacter") == true and UnitName and GetRealmName) then return false end
-    local name, realm = UnitName("player"), GetRealmName()
+    local name, realm = WC.Clean(UnitName("player")), WC.Clean(GetRealmName())
     if type(name) ~= "string" or name == "" then return false end
+    if type(realm) ~= "string" then realm = "" end
     local map = here()
     local nodes, relative = read_nodes(map)
     if #nodes == 0 then return false end
@@ -513,17 +517,17 @@ function WC.SeenLoot()
     cast = nil
     if not (c and on()) then return false end
     if time() - c.t > WINDOWS[c.kind] then return false end
-    if InCombatLockdown and InCombatLockdown() then return false end
+    if WC.ReadsBlocked() then return false end
     if not (GetNumLootItems and GetLootSlotLink) then return false end
     local map, x, y = here()
     if not (map and x and y) then return false end
     local source
-    if c.kind == "skin" and UnitExists and UnitExists("target") then
+    if c.kind == "skin" and UnitExists and WC.Clean(UnitExists("target")) then
         local n = WC.Clean(UnitName and UnitName("target"))
         if type(n) == "string" and n ~= "" then source = n end
     end
     local items = {}
-    for i = 1, GetNumLootItems() or 0 do
+    for i = 1, tonumber(WC.Clean(GetNumLootItems())) or 0 do
         local id = item_id(WC.Clean(GetLootSlotLink(i)))
         if id then
             local count = 1
@@ -594,7 +598,7 @@ local gen = {}          -- window name -> counter; a newer schedule replaces an 
 
 local function read(win)
     if not open[win] then return end
-    if InCombatLockdown and InCombatLockdown() then pending[win] = true; return end
+    if WC.ReadsBlocked() then pending[win] = true; return end
     pending[win] = nil
     local ok, err = pcall(WC[READ[win]])
     if not ok then WC.SeenError(win, err) end
@@ -655,7 +659,7 @@ local frame = CreateFrame("Frame")
 for _, ev in ipairs({ "TRAINER_SHOW", "TRAINER_UPDATE", "TRAINER_CLOSED", "MERCHANT_SHOW", "MERCHANT_UPDATE",
     "MERCHANT_CLOSED", "TAXIMAP_OPENED", "TAXIMAP_CLOSED", "PLAYER_INTERACTION_MANAGER_FRAME_SHOW",
     "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", "LOOT_OPENED", "QUEST_DETAIL", "UNIT_SPELLCAST_SUCCEEDED",
-    "UNIT_SPELLCAST_CHANNEL_START", "PLAYER_REGEN_ENABLED" }) do
+    "UNIT_SPELLCAST_CHANNEL_START", "PLAYER_REGEN_ENABLED", "ENCOUNTER_END" }) do
     pcall(frame.RegisterEvent, frame, ev) -- a client without an event just skips it
 end
 -- A client with no MERCHANT_SHOW event: read when the merchant frame is shown instead (a read-only hook).
@@ -679,7 +683,7 @@ frame:SetScript("OnEvent", function(_, event, a, ...)
         elseif win and READ[win] then
             if event:find("SHOW") then open_window(win) else close_window(win) end
         end
-    elseif event == "PLAYER_REGEN_ENABLED" then
+    elseif event == "PLAYER_REGEN_ENABLED" or event == "ENCOUNTER_END" then
         for win in pairs(pending) do read(win) end
     elseif event == "LOOT_OPENED" then pcall(WC.SeenLoot)
     elseif event == "QUEST_DETAIL" then pcall(WC.SeenQuestGiver)
