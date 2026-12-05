@@ -4801,6 +4801,11 @@ cases[#cases + 1] = { "chains: an unplanned accept shows an Unplanned entry with
     QUESTS[99] = "active"
     Stub.fire(frames, "QUEST_ACCEPTED", 5, 99)
     local text = panel_text()
+    assert(text:find("Can't place (1)", 1, true) and not text:find("Stray Task", 1, true), "closed by default: " .. text)
+    WC.view.cantPlaceOpen = true
+    WC.Refresh()
+    text = panel_text()
+    WC.view.cantPlaceOpen = false
     assert(text:find("Stray Task", 1, true), text)
     assert(WC.UnplannedRows({}, 10)[1].right == "Unplanned")
     assert(text:find("New: the overlay will route this after your next save", 1, true) and text:find("1/2 Find 2 things", 1, true))
