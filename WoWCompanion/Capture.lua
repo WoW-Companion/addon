@@ -185,7 +185,7 @@ function readers.hearth(r)
     r.hearthHave = nil
     if GetItemCount then
         local n = WC.Clean(GetItemCount(HEARTHSTONE))
-        r.hearthHave = type(n) == "number" and n > 0 or nil
+        if type(n) == "number" then r.hearthHave = n > 0 end
     end
     r.hearthReadyIn = nil
     if GetItemCooldown and GetTime then
