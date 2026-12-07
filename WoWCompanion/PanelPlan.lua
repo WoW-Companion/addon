@@ -18,7 +18,7 @@ local DEFAULT_REACH = 3
 function WC.PlanPrefs(create)
     local db = WC.db
     if not (db and UnitName and GetRealmName) then return nil end
-    local name, realm = UnitName("player"), GetRealmName()
+    local name, realm = WC.Me(), WC.Realm()
     if type(name) ~= "string" or name == "" then return nil end
     local key = (realm or "") .. ":" .. name
     local rec = type(db.characters) == "table" and db.characters[key] or nil
@@ -91,7 +91,7 @@ function WC.QuestElite(id)
     if e and e.elite then return true end
     local db = WC.db
     if db and type(db.characters) == "table" and UnitName and GetRealmName then
-        local rec = db.characters[(GetRealmName() or "") .. ":" .. tostring(UnitName("player"))]
+        local rec = db.characters[(WC.Realm() or "") .. ":" .. tostring(WC.Me())]
         local qs = type(rec) == "table" and type(rec.quests) == "table" and rec.quests.entries
         for _, q in ipairs(type(qs) == "table" and qs or {}) do
             if q.id == id and q.elite then return true end
@@ -1014,7 +1014,7 @@ end
 
 -- The digest's own line for a quest (its next_quests entry), so a row can open the same card as before; nil when none.
 local function digest_line(id)
-    local e = WC.EntryFor and WC.EntryFor(WoWCompanionDigest, UnitName("player"))
+    local e = WC.EntryFor and WC.EntryFor(WoWCompanionDigest, WC.Me())
     for _, sec in ipairs(type(e) == "table" and type(e.sections) == "table" and e.sections or {}) do
         if sec.id == "next_quests" then
             for _, line in ipairs(type(sec.lines) == "table" and sec.lines or {}) do

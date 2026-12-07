@@ -343,7 +343,7 @@ local NODE_NEAR = 12 -- zone-map units (0-100): a captured node this close to a 
 function WC.FlightNodes()
     local chars = WC.db and WC.db.characters
     if type(chars) ~= "table" or not (UnitName and GetRealmName) then return {} end
-    local rec = chars[(GetRealmName() or "") .. ":" .. tostring(UnitName("player"))]
+    local rec = chars[(WC.Realm() or "") .. ":" .. tostring(WC.Me())]
     local fp = type(rec) == "table" and rec.flightPoints
     return type(fp) == "table" and type(fp.nodes) == "table" and fp.nodes or {}
 end

@@ -111,7 +111,7 @@ local COLLAPSED_HEIGHT = 26
 local CHEVRON_W = 14 -- room for the state icon before the title
 
 local function collapse_key()
-    return (GetRealmName and GetRealmName() or "") .. ":" .. (UnitName and UnitName("player") or "?")
+    return (WC.Realm() or "") .. ":" .. (WC.Me() or "?")
 end
 
 function WC.PanelCollapsed()
@@ -691,7 +691,7 @@ function WC.Refresh()
     WC.StyleText(f.title)
     WC.StyleText(f.header)
     local collapsed = type(WC.db.collapsed) == "table" and WC.db.collapsed or {}
-    local player = UnitName("player")
+    local player = WC.Me()
     local show = WC.db.settings.show
     local header, rows, meta = WC.RenderDigest(WoWCompanionDigest, time(), player, collapsed, show,
         WC.OwnCapturedAt(player))

@@ -4444,6 +4444,118 @@ cases[#cases + 1] = { "stats: an API this client lacks is skipped silently", fun
     assert(WoWCompanion.RecordStats() == nil and WoWCompanionDB.stats == nil, "no APIs, no record")
 end }
 
+-- A secret value, as the client hands it out: any use but passing it to issecretvalue raises.
+local function secret_stand_in()
+    local boom = function() error("attempt to compare a secret value", 2) end
+    return setmetatable({}, { __eq = boom, __lt = boom, __le = boom, __add = boom, __sub = boom, __mul = boom, __div = boom,
+        __concat = boom, __index = boom, __newindex = boom, __call = boom, __len = boom, __unm = boom })
+end
+local function with_secrets(run)
+    local secrets, asked = {}, 0
+    local function new() local v = secret_stand_in(); secrets[v] = true return v end
+    issecretvalue = function(v) asked = asked + 1 return rawget(secrets, v) == true end
+    local ok, err = pcall(run, new)
+    issecretvalue = nil
+    assert(ok, err)
+    return asked
+end
+
+cases[#cases + 1] = { "stats: secret values read raise no error, are not recorded and never reach arithmetic", function()
+    fresh_client(nil)
+    stub_stats()
+    local asked = with_secrets(function(new)
+        UnitStat = function() return new(), new() end
+        UnitArmor = function() return new(), new() end
+        UnitAttackPower = function() return new(), new(), new() end
+        GetCritChance = function() return new() end
+        GetDodgeChance = new
+        local s = WoWCompanion.ReadStats(new())
+        assert(s.level == 12 and s.str == nil and s.armor == nil and s.ap == nil and s.crit == nil and s.dodge == nil, "secret reads dropped")
+        assert(s.parry == 6 and s.block == 0, "clean reads kept")
+        UnitAttackPower = function() return 50, new(), -5 end
+        assert(WoWCompanion.ReadStats().ap == 45, "a secret part of the attack power is left out of the sum")
+        UnitName = function() return new() end
+        assert(WoWCompanion.RecordStats() == nil and WoWCompanionDB.stats == nil, "a secret name records nothing")
+        Stub.fire(frames, "UNIT_STATS", new())
+        Stub.fire(frames, "PLAYER_LEVEL_UP", new())
+        assert(WoWCompanionDB.stats == nil)
+    end)
+    assert(asked > 0, "issecretvalue consulted")
+    UnitName = nil
+    clear_stats()
+end }
+
+cases[#cases + 1] = { "stats: nothing is recorded during an encounter; it is recorded when the encounter ends", function()
+    fresh_client(nil)
+    stub_stats()
+    Stub.fire(frames, "ENCOUNTER_START")
+    Stub.fire(frames, "PLAYER_EQUIPMENT_CHANGED")
+    Stub.fire(frames, "UNIT_STATS", "player")
+    assert(WoWCompanionDB.stats == nil, "no write in an encounter, before combat lockdown too")
+    Stub.fire(frames, "ENCOUNTER_END")
+    assert(WoWCompanionDB.stats and WoWCompanionDB.stats.Thrall.str == 11, "flushed at ENCOUNTER_END")
+    WoWCompanionDB.stats = nil
+    Stub.fire(frames, "ENCOUNTER_END")
+    assert(WoWCompanionDB.stats == nil, "nothing pending, nothing written")
+    -- still in combat at ENCOUNTER_END: it waits for combat to end
+    Stub.fire(frames, "ENCOUNTER_START")
+    Stub.fire(frames, "UNIT_STATS", "player")
+    COMBAT = true
+    Stub.fire(frames, "ENCOUNTER_END")
+    assert(WoWCompanionDB.stats == nil, "still in combat")
+    COMBAT = false
+    Stub.fire(frames, "PLAYER_REGEN_ENABLED")
+    assert(WoWCompanionDB.stats and WoWCompanionDB.stats.Thrall.str == 11)
+    -- no encounter event seen yet (a /reload mid-fight): the client's own answer decides
+    fresh_client(nil)
+    stub_stats()
+    local busy = true
+    IsEncounterInProgress = function() return busy end
+    assert(WoWCompanion.RecordStats() == nil and WoWCompanionDB.stats == nil)
+    busy = false
+    Stub.fire(frames, "ENCOUNTER_END")
+    assert(WoWCompanionDB.stats and WoWCompanionDB.stats.Thrall.str == 11)
+    IsEncounterInProgress = nil
+    clear_stats()
+end }
+
+cases[#cases + 1] = { "secret values: every audited client read is dropped before use", function()
+    fresh_client(nil)
+    local WC = WoWCompanion
+    local asked = with_secrets(function(new)
+        UnitName = new
+        GetRealmName = new
+        assert(WC.Me() == nil and WC.Realm() == nil and WC.CleanNum(new()) == nil and WC.CleanStr(new()) == nil)
+        assert(WC.IsSecret(new()) == true and WC.IsSecret(3) == false)
+        C_Map = { GetBestMapForUnit = function() return new() end, GetMapWorldSize = function() return new(), new() end,
+            GetPlayerMapPosition = function() return new() end, GetMapInfo = function() return new() end }
+        assert(WC.PlayerPos() == nil, "a secret map")
+        local w, h = WC.MapYards(1)
+        assert(type(w) == "number" and type(h) == "number", "a secret size falls back")
+        C_Map.GetBestMapForUnit = function() return 1 end
+        assert(WC.PlayerPos() == nil, "a secret position")
+        C_Map.GetPlayerMapPosition = function() return { GetXY = function() return new(), new() end } end
+        assert(WC.PlayerPos() == nil, "secret coordinates")
+        UnitLevel = function() return new() end
+        UnitClass = function() return new(), new() end
+        GetZoneText = new
+        GetQuestGreenRange = new
+        GetItemInfoInstant = function() return 1, 2, 3, new() end
+        GetItemInfo = function() return new(), new() end
+        local c = WC.DifficultyColor(10)
+        assert(c[1] == WC.COLORS.gold[1], "no player level known")
+        c = WC.DifficultyColor(10, 12)
+        assert(c[1] == 0.25 or c[1] == 1 or c[1] == 0.62, "a secret green range falls back")
+        WC.SeenCast(new(), new())
+        WC.SeenCast("player", new(), new())
+        assert(WC.QuestAbandoned(5) == false)
+        assert(WC.FlightNodes() ~= nil)
+    end)
+    assert(asked > 0)
+    UnitName, GetRealmName, C_Map, UnitLevel, UnitClass, GetZoneText = nil, nil, nil, nil, nil, nil
+    GetQuestGreenRange, GetItemInfoInstant, GetItemInfo = nil, nil, nil
+end }
+
 cases[#cases + 1] = { "stats chip: tooltip and card with and without a stats entry", function()
     local p, WC = card_client()
     local none = "Choose a play style in the overlay (Settings > Play style) and your stat check appears here after the game next saves."

@@ -12,7 +12,7 @@ WC.CHIP_ORDER = { "talent", "training", "upgrade", "stats" }
 
 -- The class icon from the client's own art, else the talent icon.
 local function class_icon()
-    local token = UnitClass and select(2, UnitClass("player"))
+    local token = UnitClass and WC.CleanStr(select(2, UnitClass("player")))
     if type(token) == "string" and token:match("^%u+$") then return "Interface\\Icons\\ClassIcon_" .. token end
     return WC.ICONS.talent
 end

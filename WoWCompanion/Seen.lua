@@ -464,7 +464,7 @@ end
 -- Taxi window, second part: the character's known flight points, under characters[<key>].flightPoints.
 function WC.SeenReadFlightPoints()
     if not (WC.db and WC.Setting("recordCharacter") == true and UnitName and GetRealmName) then return false end
-    local name, realm = UnitName("player"), GetRealmName()
+    local name, realm = WC.Me(), WC.Realm()
     if type(name) ~= "string" or name == "" then return false end
     local map = here()
     local nodes, relative = read_nodes(map)
@@ -488,13 +488,17 @@ end
 
 -- A gathering or fishing cast by the player starts the clock for the loot that follows.
 function WC.SeenCast(unit, ...)
-    if unit ~= "player" or not on() then return end
+    if WC.CleanStr(unit) ~= "player" or not on() then return end
     local kind
-    for _, v in ipairs({ ... }) do
+    local vals = {}
+    for i = 1, select("#", ...) do vals[i] = WC.Clean((select(i, ...))) end -- a secret value is dropped before it is a key
+    for i = 1, select("#", ...) do
+        local v = vals[i]
         if type(v) == "number" and KIND_BY_SPELL[v] then kind = KIND_BY_SPELL[v] break end
     end
     if not kind and GetSpellInfo then
-        for _, v in ipairs({ ... }) do
+        for i = 1, select("#", ...) do
+            local v = vals[i]
             if type(v) == "number" then
                 local name = WC.Clean(GetSpellInfo(v))
                 kind = name and KIND_BY_NAME[name]

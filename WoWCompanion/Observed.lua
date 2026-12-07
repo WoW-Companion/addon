@@ -35,12 +35,12 @@ function WC.ObservedAdd(ev, questID, offPlan, where)
     if not WC.Setting("keepObserved") then return nil end
     local o = store()
     if not o or not questID or questID <= 0 then return nil end
-    local e = { t = time(), ev = ev, questID = questID, character = WC.Clean(UnitName and UnitName("player")) or "" }
+    local e = { t = time(), ev = ev, questID = questID, character = WC.Me() or "" }
     local map, x, y
     if where then map, x, y = where.map, where.x, where.y elseif WC.PlayerPos then map, x, y = WC.PlayerPos() end
     if map and x and y then e.map, e.x, e.y = map, round1(x), round1(y) end
     if ev == "accepted" then
-        if UnitName and UnitExists and UnitExists("npc") then
+        if UnitName and UnitExists and WC.Clean(UnitExists("npc")) then
             local name = WC.Clean(UnitName("npc"))
             if type(name) == "string" and name ~= "" then e.npc = name end
         end
@@ -118,7 +118,7 @@ end
 function WC.QuestAbandoned(id)
     if WC.abandonedHidden[id] then return true end
     local o = WC.db and type(WC.db.observed) == "table" and WC.db.observed.events or {}
-    local me = UnitName and UnitName("player")
+    local me = WC.Me()
     for i = #o, 1, -1 do
         local e = o[i]
         if type(e) == "table" and e.questID == id and (e.character == nil or e.character == "" or e.character == me) then
@@ -137,7 +137,7 @@ function WC.UnplannedQuests()
         if not ids[id] then ids[id] = true order[#order + 1] = id end
     end
     local o = WC.db and type(WC.db.observed) == "table" and WC.db.observed.events or {}
-    local me = UnitName and UnitName("player")
+    local me = WC.Me()
     for _, e in ipairs(o) do
         if type(e) == "table" and (e.character == nil or e.character == "" or e.character == me) then
             if e.ev == "accepted" and e.offPlan then add(e.questID) at[e.questID] = tonumber(e.t)
