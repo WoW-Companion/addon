@@ -818,6 +818,12 @@ local L = {
     WHATS_NEW_0_6_88_1 = "A quest picked up since the last save joins the route at once, placed from the game's quest map.",
     WHATS_NEW_0_6_88_2 = "It joins the nearest area, or forms a new lettered one; its rows carry a small live mark.",
     WHATS_NEW_0_6_88_3 = "The header reads \"following your quest log (adapted live)\" once every logged quest is placed.",
+    WHATS_NEW_0_6_89_1 = "Hidden quests are listed once, in a closed \"Hidden by you\" group with Unhide on each row.",
+    WHATS_NEW_0_6_89_2 = "The plan's own notice, such as stale quest data, shows as one dim line under the header.",
+    WHATS_NEW_0_6_89_3 = "With no plan for your map, the route is built from your quest log and the header says so.",
+    WHATS_NEW_0_6_89_4 = "Quests that cannot be placed wait in one closed \"Can't place\" group instead of LATER.",
+    WHATS_NEW_0_6_89_5 = "Fixed a Lua error when you pulled a boss: the addon no longer reads your stats or other game values the game hides during the fight.",
+    WHATS_NEW_0_6_89_6 = "Your stats are recorded after the boss fight ends, not during it.",
 }
 
 WC.L = setmetatable(L, { __index = function(_, key) return key end })

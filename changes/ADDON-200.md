@@ -1,4 +1,0 @@
-- Hidden quests are listed once, in a closed "Hidden by you" group with Unhide on each row.
-- The plan's own notice, such as stale quest data, shows as one dim line under the header.
-- With no plan for your map, the route is built from your quest log and the header says so.
-- Quests that cannot be placed wait in one closed "Can't place" group instead of LATER.

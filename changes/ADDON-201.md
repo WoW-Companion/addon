@@ -1,2 +1,0 @@
-- Fixed a Lua error when you pulled a boss: the addon no longer reads your stats or other game values the game hides during the fight.
-- Your stats are recorded after the boss fight ends, not during it.
