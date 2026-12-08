@@ -8,6 +8,7 @@ local L = WC.L
 
 WC.ADAPT_THROTTLE = 1   -- seconds between recomputes
 WC.ADAPT_JOIN = 2       -- a spot joins an area within this many of the area's radii
+WC.ADAPT_JOIN_MIN = 75  -- yards: ... but never less than this (a turn-in town's own radius can be a few yards)
 local NEW_AREA_YARDS = 150
 
 local function now()
@@ -44,6 +45,7 @@ local function strip(p)
         p.liveBuilt = nil
     end
     p.liveRoute = nil
+    p.leftOut, p.tripLive = nil, nil
 end
 
 -- The quest ids the plan knows, in any section, after the live additions were dropped.
@@ -148,7 +150,7 @@ local function nearest_area(list, map, x, y)
     for _, a in ipairs(list) do
         if a.map == map then
             local d = yards(map, x, y, a.x, a.y)
-            if d <= WC.ADAPT_JOIN * a.radius and (not bestD or d < bestD) then best, bestD = a, d end
+            if d <= math.max(WC.ADAPT_JOIN * a.radius, WC.ADAPT_JOIN_MIN) and (not bestD or d < bestD) then best, bestD = a, d end
         end
     end
     return best
@@ -173,15 +175,17 @@ local function zone_name(map)
 end
 
 -- Inserts the area where the route gains the least walking: the extra yards of going through it between two
--- neighbours. A leg between two maps counts nothing (the plan's own order stands there). A tie goes later.
-local function insert_area(list, a)
+-- neighbours, the first leg starting at the player (`start`, when known). A leg between two maps counts nothing (the
+-- plan's own order stands there). A tie goes later. The list is only ever added to: the plan's own areas keep their
+-- order, and none is removed.
+local function insert_area(list, a, start)
     local function d(u, v)
         if u and v and u.map == v.map then return yards(u.map, u.x, u.y, v.x, v.y) end
         return 0
     end
     local best, at
     for i = 0, #list do
-        local prev, nxt = list[i], list[i + 1]
+        local prev, nxt = list[i] or start, list[i + 1]
         local cost = d(prev, a) + d(a, nxt) - d(prev, nxt)
         if not best or cost <= best + 1e-9 then best, at = cost, i + 1 end
     end
@@ -190,7 +194,7 @@ end
 
 -- The area a spot joins, or a new one made for it (lettered after the plan's last, named for the zone and the
 -- direction of the spot on it). Returns the area, or nil when the plan has no area list for the map.
-local function area_for(p, map, x, y)
+local function area_for(p, map, x, y, start)
     local list = WC.AreasFor(map)
     if not list then return nil end
     local a = nearest_area(list, map, x, y)
@@ -198,7 +202,7 @@ local function area_for(p, map, x, y)
     local _, dir = WC.PlanDistance(50, 50, x, y, WC.MapYards(map))
     a = { id = next_letter(p), name = string.format(L.AREA_LIVE_NAME, zone_name(map), dir), map = map, x = x, y = y,
         radius = NEW_AREA_YARDS, tasks = {}, liveAdded = true }
-    insert_area(list, a)
+    insert_area(list, a, start)
     return a
 end
 
@@ -209,7 +213,8 @@ local function objective_label(id)
     return WC.QuestTitle(id) or L.QUEST_UNKNOWN:format(id)
 end
 
--- The finisher spot nearest to (x, y) when given, else the first one: { map, x, y } or nil.
+-- The finisher spot nearest to (x, y) when given, else the first one on the player's map, else the first: { map, x, y }
+-- or nil.
 local function finisher(p, id, map, x, y)
     if not WC.FinisherSpots then return nil end
     local ok, spots = pcall(WC.FinisherSpots, p, id, map)
@@ -218,7 +223,7 @@ local function finisher(p, id, map, x, y)
         local sm = tonumber(sp.map)
         local px, py = point(sp.x, sp.y)
         if sm and px then
-            local d = (x and sm == map) and yards(map, x, y, px, py) or 0
+            local d = (x and sm == map) and yards(map, x, y, px, py) or (sm == map and 0 or 1e12)
             if not bestD or d < bestD then best, bestD = { map = sm, x = px, y = py }, d end
         end
     end
@@ -235,13 +240,16 @@ local function needs_route(p, map)
     return #(p.steps or {}) == 0 or p.behind == true
 end
 
--- The ids of the quests the plan's own areas (not the live ones) already hold.
-local function area_ids(p)
+-- The ids of the quests the plan's own areas (not the live ones) already hold; with `turnins`, only those held by a
+-- turn-in task.
+local function area_ids(p, turnins)
     local known = {}
     for _, list in ipairs(area_lists(p)) do
         for _, a in ipairs(list) do
             for _, t in ipairs(a.tasks) do
-                for _, id in ipairs(t.questIDs or {}) do known[tonumber(id) or 0] = true end
+                if not turnins or t.kind == "turnin" then
+                    for _, id in ipairs(t.questIDs or {}) do known[tonumber(id) or 0] = true end
+                end
             end
         end
     end
@@ -270,74 +278,149 @@ local function order_route(list, map)
     for i, a in ipairs(list) do a.id = letter_of(i) end
 end
 
--- One pass: drops the last pass's additions, then places every quest in the log the plan does not know.
--- Returns the number of quests placed. Never raises.
+-- The ids the plan places itself outside its areas: a trip, a parked, LATER or FIND line. A ready quest there is the
+-- plan's to show; every other ready quest needs a stop of its own.
+local function elsewhere_ids(p)
+    local out = {}
+    local function add(id) id = tonumber(id) if id then out[id] = true end end
+    for _, t in ipairs(p.trips or {}) do for _, id in ipairs(t.questIDs or {}) do add(id) end end
+    for _, k in ipairs(p.parked or {}) do add(k.questID) end
+    for _, k in ipairs(p.later or {}) do add(k.questID) end
+    for _, k in ipairs(p.find or {}) do add(k.questID) end
+    return out
+end
+
+-- True when the plan has an area on the map (a quest whose spot lies there joins or makes one).
+local function has_area_on(map)
+    for _, a in ipairs(WC.AreasFor(map) or {}) do
+        if a.map == map then return true end
+    end
+    return false
+end
+
+-- The quest's level for a "level 30: too high" line, from the plan's own entry or the log.
+local function quest_level(id)
+    local level = WC.PlanQuestLevel and WC.PlanQuestLevel(id)
+    return tonumber(level) and math.floor(tonumber(level)) or nil
+end
+
+-- Why a quest the live pass cannot place is left out of the route: the short reason shown under LATER.
+local function reach_reason(id)
+    if not WC.Setting("planElite") and WC.QuestElite(id) then return L.LATER_ELITE end
+    local level = quest_level(id)
+    return level and string.format(L.LATER_TOO_HIGH, level) or L.LATER_NO_SPOT
+end
+
+-- The plan's trip to another zone that the quest's objectives are on (the client's quest map data for that map), or nil.
+local function trip_map_for(p, id, map)
+    local seen = {}
+    for _, t in ipairs(p.trips or {}) do
+        local m = tonumber(t.map)
+        if m and m ~= map and not seen[m] then
+            seen[m] = true
+            if client_spot(id, m) then return m end
+        end
+    end
+end
+
+-- One pass: drops the last pass's additions, then places every quest in the log the plan does not know. A ready quest
+-- the plan lists but no area holds gets its turn-in stop too. Quests it cannot place are written to p.leftOut with a
+-- reason (the panel lists them under LATER); quests whose work or hand-in is in another zone are written to p.tripLive
+-- (they join that zone's trip). Returns the number of quests placed. Never raises.
 function WC.AdaptPlan()
     local p = WC.plan
     if not p then return 0 end
     local ok, n = pcall(function()
         strip(p)
-        p.adapted = {}
+        p.adapted, p.leftOut, p.tripLive = {}, {}, {}
         local map = C_Map and C_Map.GetBestMapForUnit and WC.CleanNum(C_Map.GetBestMapForUnit("player"))
         if not map then return 0 end
         local route = needs_route(p, map)
         if not (route or WC.AreaViewOn()) then return 0 end
         if route and not p.areas then p.areas, p.liveBuilt = {}, true end
-        local known, placed = route and area_ids(p) or known_ids(p), 0
+        local known = route and area_ids(p) or known_ids(p)
+        local held, elsewhere = area_ids(p, true), elsewhere_ids(p)
+        local placed = 0
+        local pm, px, py
+        if WC.PlayerPos then pm, px, py = WC.PlayerPos() end
+        local start = (pm == map and px and py) and { map = map, x = px, y = py } or nil
         local ids = log_ids()
         if route then -- nearest to the player first, so the route's areas are made in that order
-            local pm, px, py
-            if WC.PlayerPos then pm, px, py = WC.PlayerPos() end
             local far, key = 1e12, {}
             for _, id in ipairs(ids) do
                 local x, y = client_spot(id, map)
                 if not x then x, y = runtime_spot(id, map) end
-                key[id] = (x and pm == map and px) and yards(map, px, py, x, y) or far
+                key[id] = (x and start) and yards(map, px, py, x, y) or far
             end
             table.sort(ids, function(a, b) if key[a] ~= key[b] then return key[a] < key[b] end return a < b end)
         end
+        local function trip_join(id, tmap, ready)
+            local list = p.tripLive[tmap]
+            if not list then list = {} p.tripLive[tmap] = list end
+            list[#list + 1] = { id = id, ready = ready }
+        end
         for _, id in ipairs(ids) do
             local st = WC.PlanQuestState(id)
-            if not known[id] and (st == "active" or st == "ready") and not WC.QuestHidden(id) then
+            local listed = known[id]
+            -- a ready quest the plan lists but no area holds still needs its stop; every other known quest is the plan's
+            local turnin_only = listed and st == "ready" and not route and not held[id] and not elsewhere[id]
+            if (not listed or turnin_only) and (st == "active" or st == "ready") and not WC.QuestHidden(id) then
                 p.adapted[id] = true -- lets the level, elite and hidden rules read this quest while it is judged
                 local ready = st == "ready"
-                local ox, oy
+                local ox, oy, why, tmap
                 if not ready then
-                    if not WC.QuestOutOfReach(id) then -- an elite or too-high quest stays parked
+                    if WC.QuestOutOfReach(id) then -- an elite or too-high quest stays under LATER
+                        why = reach_reason(id)
+                    else
                         ox, oy = client_spot(id, map)
                         if not ox then ox, oy = runtime_spot(id, map) end
+                        if not ox then
+                            tmap = trip_map_for(p, id, map)
+                            if not tmap then why = L.LATER_NO_SPOT end
+                        end
                     end
                 end
-                if not ready and not ox then
-                    p.adapted[id] = nil -- nothing places it: it stays under LATER
+                local fin
+                if not why and not tmap then
+                    fin = finisher(p, id, map, ox, oy)
+                    if ready and not fin then why = L.LATER_NO_FINISHER end
+                end
+                if why then
+                    p.adapted[id] = nil
+                    p.leftOut[id] = why
+                elseif tmap then -- its work is in another zone: that zone's trip
+                    trip_join(id, tmap, false)
+                    placed = placed + 1
                 else
-                    local fin = finisher(p, id, map, ox, oy)
-                    if ready and not fin then
-                        p.adapted[id] = nil
-                    else
-                        if ox then
-                            local a = area_for(p, map, ox, oy)
-                            if a then
-                                a.tasks[#a.tasks + 1] = { kind = "hunt", label = objective_label(id), questIDs = { id }, x = ox, y = oy,
-                                    liveAdded = true }
-                            else
-                                p.adapted[id] = nil
-                            end
+                    local ok_turnin = fin and (fin.map == map or has_area_on(fin.map))
+                    if ox then
+                        local a = area_for(p, map, ox, oy, start)
+                        if a then
+                            a.tasks[#a.tasks + 1] = { kind = "hunt", label = objective_label(id), questIDs = { id }, x = ox, y = oy,
+                                liveAdded = true }
+                        else
+                            p.adapted[id] = nil
+                            p.leftOut[id] = L.LATER_NO_SPOT
                         end
-                        if p.adapted[id] and fin then
-                            local a = area_for(p, fin.map, fin.x, fin.y)
-                            if a then
-                                a.tasks[#a.tasks + 1] = { kind = "turnin", label = string.format(L.HERE_TURNIN, WC.QuestTitle(id) or L.QUEST_UNKNOWN:format(id)),
-                                    questIDs = { id }, x = fin.x, y = fin.y, liveAdded = true }
-                            elseif ready then
-                                p.adapted[id] = nil
-                            end
-                        end
-                        if p.adapted[id] then placed = placed + 1 end
                     end
+                    if p.adapted[id] and ok_turnin then
+                        local a = area_for(p, fin.map, fin.x, fin.y, start)
+                        if a then
+                            a.tasks[#a.tasks + 1] = { kind = "turnin", label = string.format(L.HERE_TURNIN, WC.QuestTitle(id) or L.QUEST_UNKNOWN:format(id)),
+                                questIDs = { id }, x = fin.x, y = fin.y, liveAdded = true }
+                        elseif ready then
+                            p.adapted[id] = nil
+                            p.leftOut[id] = L.LATER_NO_FINISHER
+                        end
+                    elseif p.adapted[id] and ready then -- the finisher is in another zone: that zone's trip
+                        trip_join(id, fin.map, true)
+                    end
+                    if p.adapted[id] then placed = placed + 1 end
                 end
             end
         end
+        if next(p.leftOut) == nil then p.leftOut = nil end
+        if next(p.tripLive) == nil then p.tripLive = nil end
         if p.liveBuilt and p.areas and #p.areas == 0 then p.areas, p.liveBuilt = nil, nil end -- nothing placed: no empty view
         if route and p.liveBuilt and p.areas then order_route(p.areas, map) end
         p.liveRoute = route and placed > 0 or nil

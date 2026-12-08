@@ -796,26 +796,40 @@ function WC.PanelSections(mapID, px, py)
         end
     end
 
-    -- A quest accepted outside the plan, routed live from its guide, with its work in another zone: it joins that
-    -- zone's trip (a new one when the plan has none there). Display only.
+    -- A quest accepted outside the plan, with its work or hand-in in another zone, joins that zone's trip (a new one when
+    -- the plan has none there): routed live from its guide, or placed by the live pass from the quest log. Display only.
+    local function join_trip(id, map, name, ready)
+        seen[id] = true
+        local trip
+        for _, t in ipairs(S.trips) do if t.map == map then trip = t break end end
+        if not trip then
+            local zone = zone_name(map)
+            trip = { key = map .. ":live", zone = zone, map = map, reason = nil, quests = {}, travel = {}, count = 0, ready = 0 }
+            S.trips[#S.trips + 1] = trip
+            firstTrip = firstTrip or trip
+        end
+        trip.quests[#trip.quests + 1] = { id = id, name = WC.QuestTitle(id) or name or L.QUEST_UNKNOWN:format(id), ready = ready }
+        trip.count = trip.count + 1
+        if ready then trip.ready = trip.ready + 1 end
+        trip.head = trip_head(trip.zone, trip.count, trip.ready)
+    end
     for _, st in ipairs(p.live or {}) do
         local id, map = st.questID or 0, tonumber(st.map)
         if id > 0 and map and map ~= 0 and map ~= hereMap and not seen[id] and not WC.StepIsNote(st)
             and not WC.QuestHidden(id) and not WC.StepDismissed(st) then
-            seen[id] = true
-            local ready = WC.PlanQuestState(id) == "ready"
-            local trip
-            for _, t in ipairs(S.trips) do if t.map == map then trip = t break end end
-            if not trip then
-                local zone = zone_name(map)
-                trip = { key = map .. ":live", zone = zone, map = map, reason = nil, quests = {}, travel = {}, count = 0, ready = 0 }
-                S.trips[#S.trips + 1] = trip
-                firstTrip = firstTrip or trip
+            join_trip(id, map, st.quest, WC.PlanQuestState(id) == "ready")
+        end
+    end
+    local tripMaps = {}
+    for map in pairs(p.tripLive or {}) do tripMaps[#tripMaps + 1] = map end
+    table.sort(tripMaps)
+    for _, map in ipairs(tripMaps) do
+        if map ~= hereMap then
+            for _, q in ipairs(p.tripLive[map]) do
+                if not seen[q.id] and not WC.QuestHidden(q.id) and WC.PlanQuestState(q.id) ~= "turnedin" then
+                    join_trip(q.id, map, nil, WC.PlanQuestState(q.id) == "ready")
+                end
             end
-            trip.quests[#trip.quests + 1] = { id = id, name = WC.QuestTitle(id) or st.quest or L.QUEST_UNKNOWN:format(id), ready = ready }
-            trip.count = trip.count + 1
-            if ready then trip.ready = trip.ready + 1 end
-            trip.head = trip_head(trip.zone, trip.count, trip.ready)
         end
     end
 
@@ -866,6 +880,20 @@ function WC.PanelSections(mapID, px, py)
         for _, id in ipairs(ids_of(st)) do reach_later(tonumber(id), st.level, st.quest) end
     end
     for _, q in ipairs(p.find or {}) do reach_later(q.questID, q.level, q.quest) end
+    -- LATER, too: every quest in the log the live pass could not place, with the short reason, never left out silently.
+    local unplacedIds = {}
+    for id in pairs(p.leftOut or {}) do unplacedIds[#unplacedIds + 1] = id end
+    table.sort(unplacedIds)
+    for _, id in ipairs(unplacedIds) do
+        if not seen[id] and not WC.QuestHidden(id) then
+            local st = WC.PlanQuestState(id)
+            if st == "active" or st == "ready" then
+                seen[id] = true
+                local nm = WC.QuestTitle(id) or L.QUEST_UNKNOWN:format(id)
+                S.later[#S.later + 1] = { id = id, name = nm, text = WC.LevelTag(id) .. string.format(L.LATER_LINE, nm, p.leftOut[id]) }
+            end
+        end
+    end
     if WC.AreaViewOn() then -- the area view (Plan.lua 1.8): NOW, NEXT and THEN by area
         local pm, ax, ay = mapID, px, py
         if not pm and WC.PlayerPos then pm, ax, ay = WC.PlayerPos() end
@@ -1086,7 +1114,7 @@ function WC.AreaNowText(A)
 end
 
 -- One checklist row per task; neighbouring hunts that fit share a line. Ticks follow the live quest state.
-function WC.AreaTaskRows(tasks, indent, letter)
+function WC.AreaTaskRows(tasks, indent)
     local out, i = {}, 1
     local function label(t)
         local text = WC.AreaTaskText(t.task)
@@ -1097,10 +1125,10 @@ function WC.AreaTaskRows(tasks, indent, letter)
     while i <= #tasks do
         local t = tasks[i]
         if t.state ~= "skip" then
-            local nums, text, done = letter .. t.n, label(t), t.state == "done"
+            local nums, text, done = tostring(t.n), label(t), t.state == "done"
             local nxt = tasks[i + 1]
             if hunt(t) and hunt(nxt) and nxt.state ~= "skip" and #text + #label(nxt) + 3 <= AREA_LINE_FIT then
-                nums, text, done = nums .. "+" .. letter .. nxt.n, text .. " + " .. label(nxt), done and nxt.state == "done"
+                nums, text, done = nums .. "+" .. nxt.n, text .. " + " .. label(nxt), done and nxt.state == "done"
                 i = i + 1
             end
             local ready = t.task.kind == "turnin" and t.state == "open" and t.task.questIDs[1] and WC.PlanQuestState(t.task.questIDs[1]) == "ready"
@@ -1117,7 +1145,7 @@ local function area_rows(S)
     local rows = {}
     if A.now then
         rows[#rows + 1] = header("panel_now", WC.AreaNowText(A))
-        for _, r in ipairs(WC.AreaTaskRows(A.now.tasks, 1, A.now.area.id)) do rows[#rows + 1] = r end
+        for _, r in ipairs(WC.AreaTaskRows(A.now.tasks, 1)) do rows[#rows + 1] = r end
         for k, u in ipairs(A.upcoming) do
             local key = "area" .. u.area.id
             local open = WC.view.areaOpen and WC.view.areaOpen[key] == true
@@ -1129,7 +1157,7 @@ local function area_rows(S)
                     if WC.Refresh then WC.Refresh() end
                 end }
             if open then
-                for _, r in ipairs(WC.AreaTaskRows(u.tasks, 1, u.area.id)) do rows[#rows + 1] = r end
+                for _, r in ipairs(WC.AreaTaskRows(u.tasks, 1)) do rows[#rows + 1] = r end
             end
         end
     else
@@ -1295,7 +1323,7 @@ function WC.PanelPeekLines(S)
     local out = {}
     if S and S.areas and S.areas.now then
         out[1] = WC.AreaNowText(S.areas)
-        for _, r in ipairs(WC.AreaTaskRows(S.areas.now.tasks, 1, S.areas.now.area.id)) do
+        for _, r in ipairs(WC.AreaTaskRows(S.areas.now.tasks, 1)) do
             if #out < 3 then out[#out + 1] = r.text end
         end
         return out

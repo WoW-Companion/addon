@@ -125,7 +125,7 @@ function WC.AreaSideModel(mapID, pm, px, py)
                     if not done then grp.count = grp.count + 1 end
                     local first = not done and not grp.hasNext
                     if first then grp.hasNext = true end
-                    grp.rows[#grp.rows + 1] = { n = a.id .. t.n, kind = task.kind, title = label, done = done, unready = t.state == "waiting",
+                    grp.rows[#grp.rows + 1] = { n = tostring(t.n), kind = task.kind, title = label, done = done, unready = t.state == "waiting",
                         isNext = grp.current == true and first,
                         step = { n = a.id .. ":" .. t.n, kind = task.kind, questID = task.questIDs[1] or 0, quest = label, label = label,
                             map = a.map, x = x or a.x, y = y or a.y, area = a.id } }
@@ -1169,6 +1169,60 @@ local function plan_tab_level(b)
     return top
 end
 
+WC.CORNER_ZONE = 140 -- px from the container's lower right: another addon's button this close is a neighbour
+WC.CORNER_GAP = 4 -- px left between our tab and a neighbour
+WC.CORNER_BUTTON_MAX = 80 -- a frame larger than this is not a button
+-- OpenMap's own button, found by its frame when it is loaded (its names; anything else is found by its rect).
+WC.OPENMAP_FRAMES = { "OpenMapButton", "OpenMapToggleButton", "OpenMapMapButton", "OpenMap_Button", "OpenMapFrame" }
+
+-- Pure: how far (px, 0 or more) our tab must move left from the corner so it meets none of `others` (rects { left,
+-- right, top, bottom }, screen y up). `corner` = { right, bottom } of the container, `size` = { w, h } of the tab. It
+-- steps left past each rect it would cover, in turn, so a row of neighbours is cleared too.
+function WC.CornerShift(corner, size, others, gap)
+    if type(corner) ~= "table" or type(size) ~= "table" or not (tonumber(corner.right) and tonumber(corner.bottom)) then return 0 end
+    gap = gap or WC.CORNER_GAP
+    local dx = 0
+    for _ = 1, #(others or {}) + 1 do
+        local mine = { left = corner.right - dx - size[1], right = corner.right - dx, bottom = corner.bottom, top = corner.bottom + size[2] }
+        local hit
+        for _, o in ipairs(others or {}) do
+            if WC.RectsOverlap(mine, o) and (not hit or o.left < hit.left) then hit = o end
+        end
+        if not hit then return dx end
+        dx = corner.right - hit.left + gap
+    end
+    return dx
+end
+
+-- The shown, button-sized frames of other addons near the container's lower right, as rects: the children of the map and
+-- of its container, and OpenMap's own button by its frame name.
+function WC.CornerNeighbours(parent, mine)
+    local out, seen = {}, {}
+    local cr, cb = WC.GeoNum(parent, "GetRight"), WC.GeoNum(parent, "GetBottom")
+    if not (cr and cb) then return out, nil end
+    local function consider(f, named)
+        if type(f) ~= "table" or seen[f] or f == mine or f == WC.mapRound or f == WC.mapPanel or f == WC.planTab then return end
+        seen[f] = true
+        if not (f.IsShown and f:IsShown()) then return end
+        local r = rect_of_frame(f)
+        if not r then return end
+        local w, h = r.right - r.left, r.top - r.bottom
+        if w <= 0 or h <= 0 or w > WC.CORNER_BUTTON_MAX or h > WC.CORNER_BUTTON_MAX then return end
+        if r.right >= cr - WC.CORNER_ZONE and r.bottom <= cb + WC.CORNER_ZONE then
+            out[#out + 1] = r
+            if named then WC.openMapSeen = true end
+        end
+    end
+    WC.openMapSeen = false
+    for _, name in ipairs(WC.OPENMAP_FRAMES) do consider(_G[name], true) end
+    for _, owner in ipairs({ parent, WorldMapFrame }) do
+        if type(owner) == "table" and owner.GetChildren then
+            for _, c in ipairs({ owner:GetChildren() }) do consider(c, false) end
+        end
+    end
+    return out, { right = cr, bottom = cb }
+end
+
 -- Puts our tab directly above the client's toggle wherever that is showing (the small map); with the toggle hidden (the
 -- full-size map) at the pane's left edge, bottom, outside it while the pane is open, else at the canvas container's
 -- lower right. Never over a showing client toggle.
@@ -1191,8 +1245,11 @@ function WC.PlacePlanTab()
         b:SetPoint("BOTTOMRIGHT", QuestMapFrame, "BOTTOMLEFT", -WC.PLAN_PANE_GAP, 0)
         WC.planTabAnchor = "pane"
     else
-        b:SetPoint("BOTTOMRIGHT", WC.RoundParent() or WorldMapFrame, "BOTTOMRIGHT", 0, 0)
-        WC.planTabAnchor = "corner"
+        local parent = WC.RoundParent() or WorldMapFrame
+        local others, corner = WC.CornerNeighbours(parent, b)
+        local dx = WC.CornerShift(corner, { WC.GeoNum(b, "GetWidth") or WC.PLAN_TAB_SIZE[1], WC.GeoNum(b, "GetHeight") or WC.PLAN_TAB_SIZE[2] }, others)
+        b:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -dx, 0) -- left of any other addon's button there, never over it
+        WC.planTabAnchor, WC.planTabShift = "corner", dx
     end
     -- never cover a client toggle that shows: if the rects meet, move up onto it
     WC.planTabOverlap = false
