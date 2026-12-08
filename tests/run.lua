@@ -9060,7 +9060,7 @@ cases[#cases + 1] = { "areas: only the current area's tasks are numbered", funct
     WC.RefreshMapPins()
     local nums = {}
     for _, f in ipairs(frames) do
-        if f.num and f.shown and f.num.text and f.num.text:match("^A%d+$") then nums[#nums + 1] = f.num.text end
+        if f.num and f.shown and f.num.text and f.num.text:match("^%d+$") then nums[#nums + 1] = f.num.text end
     end
     assert(#nums == 4, table.concat(nums, ","))
     WorldMapFrame = nil
@@ -9079,7 +9079,7 @@ cases[#cases + 1] = { "areas: finishing area A's tasks moves NOW to B, ticks fol
     local joined = {}
     for _, r in ipairs(rows) do joined[#joined + 1] = r.text or r.title or "" end
     local all = table.concat(joined, "\n")
-    assert(all:find("[x] A1. Pick up Tigers", 1, true) and all:find("[ ] A2+A3. ", 1, true), all)
+    assert(all:find("[x] 1. Pick up Tigers", 1, true) and all:find("[ ] 2+3. ", 1, true), all)
     assert(all:find("NEXT \194\183 B \194\183 The Hills \194\183 2 min walk \194\183 1 task", 1, true), all)
     assert(all:find("THEN \194\183 C \194\183 Troll Camp", 1, true), all)
     QUESTS[101], QUESTS[102] = "turnedin", "turnedin"
@@ -9144,10 +9144,10 @@ cases[#cases + 1] = { "areas: the current area's task numbers agree on the panel
     local mapNums, sideNums, panelNums = {}, {}, {}
     for _, t in ipairs(map.tasks) do mapNums[#mapNums + 1] = t.label end
     for _, r in ipairs(side.rows) do sideNums[#sideNums + 1] = r.n end
-    for _, r in ipairs(WC.AreaTaskRows(S.areas.now.tasks, 1, "A")) do -- a shared line reads "A2+A3"
-        for l in r.text:match("^%[.%] ([%w+]+)%."):gmatch("A%d+") do panelNums[#panelNums + 1] = l end
+    for _, r in ipairs(WC.AreaTaskRows(S.areas.now.tasks, 1)) do -- a shared line reads "2+3"
+        for l in r.text:match("^%[.%] ([%d+]+)%."):gmatch("%d+") do panelNums[#panelNums + 1] = l end
     end
-    assert(table.concat(mapNums, ",") == "A1,A2,A3,A4" and table.concat(sideNums, ",") == "A1,A2,A3,A4" and table.concat(panelNums, ",") == "A1,A2,A3,A4",
+    assert(table.concat(mapNums, ",") == "1,2,3,4" and table.concat(sideNums, ",") == "1,2,3,4" and table.concat(panelNums, ",") == "1,2,3,4",
         table.concat(mapNums, ",") .. " " .. table.concat(sideNums, ",") .. " " .. table.concat(panelNums, ","))
     local only = WC.AreaSideModel(7002, pm, px, py)
     assert(#only.groups == 0, "This map lists only the areas on that map")
@@ -9559,6 +9559,7 @@ cases[#cases + 1] = { "live adapt: no quest map data and no runtime data leaves 
     local WC, restore = adapt_client({ [9003] = "active" }, {})
     assert(WC.AdaptPlan() == 0 and #WC.plan.areas == 5 and not adapt_task(WC, 9003) and not WC.PlanAdapted())
     assert(WC.PlanLacksLive(), "it stays unplanned: under LATER")
+    assert(WC.plan.leftOut[9003] == "no location on this map yet")
     restore()
 end }
 
@@ -9643,20 +9644,19 @@ cases[#cases + 1] = { "live route: hidden quests are listed once, collapsed, and
     restore()
 end }
 
-cases[#cases + 1] = { "live route: quests that cannot be placed sit in one collapsed group", function()
+cases[#cases + 1] = { "live route: quests that cannot be placed are listed under LATER with a reason, not as Unplanned", function()
     local WC, restore = live_route_client(2, { [9201] = "active", [9202] = "active" })
     C_QuestLog.GetTitleForQuestID = function(id) return "Quest " .. id end
     for _, id in ipairs({ 9201, 9202 }) do
         Stub.fire(frames, "QUEST_ACCEPTED", 1, id)
     end
     assert(WC.AdaptPlan() == 2)
-    local rows = WC.CantPlaceRows({}, 10)
-    assert(#rows == 1 and rows[1].text:find("Can't place (2)", 1, true), rows[1] and rows[1].text)
-    WC.view.cantPlaceOpen = true
-    rows = WC.CantPlaceRows({}, 10)
-    assert(#rows > 1 and rows[1].text:find("Can't place (2)", 1, true))
-    WC.view.cantPlaceOpen = false
-    for _, q in ipairs(WC.UnplannedQuests()) do assert(q.id == 9201 or q.id == 9202, "a placed quest is not unplanned") end
+    local S = WC.PanelSections(7001, 5, 90)
+    local why = {}
+    for _, l in ipairs(S.later) do why[l.id] = l.text end
+    assert(why[9201] and why[9201]:find("no location on this map yet", 1, true), why[9201])
+    assert(why[9202] and why[9202]:find("Quest 9202", 1, true))
+    assert(#WC.CantPlaceRows({}, 10) == 0 and #WC.UnplannedQuests() == 0, "listed once, under LATER")
     restore()
 end }
 
@@ -9671,7 +9671,7 @@ cases[#cases + 1] = { "ready turn-in: in the area view it is a task of the area 
     assert(m.tasks[1].now and m.tasks[1].task.questIDs[1] == 705, "first, as the current badge")
     local A = WC.AreaPanelModel(pm, px, py)
     assert(A.now.tasks[1].task.questIDs[1] == 705 and A.now.tasks[1].state == "open")
-    assert(#WC.AreaTaskRows(A.now.tasks, 1, "A") >= 1)
+    assert(#WC.AreaTaskRows(A.now.tasks, 1) >= 1)
     _G.QuestieLoader = nil
     restore()
 end }
@@ -9715,7 +9715,7 @@ cases[#cases + 1] = { "trip areas: a complete level-40 quest's turn-in shows for
     restore()
 end }
 
-cases[#cases + 1] = { "trip areas: task labels read A1..An on the map, the panel and the side panel", function()
+cases[#cases + 1] = { "trip areas: task labels read 1..n on the map, the panel and the side panel", function()
     local WC, restore = trip_client()
     local pm, px, py = WC.PlayerPos()
     px, py = 30, 60 -- standing in B
@@ -9725,9 +9725,9 @@ cases[#cases + 1] = { "trip areas: task labels read A1..An on the map, the panel
     local mapL, panelL, sideL = {}, {}, {}
     for _, t in ipairs(map.tasks) do mapL[#mapL + 1] = t.label end
     local A = WC.AreaPanelModel(pm, px, py)
-    for _, r in ipairs(WC.AreaTaskRows(A.now.tasks, 1, "B")) do panelL[#panelL + 1] = r.text:match("^%[.%] (B%d%+B%d)") or r.text:match("^%[.%] (B%d)") end
+    for _, r in ipairs(WC.AreaTaskRows(A.now.tasks, 1)) do panelL[#panelL + 1] = r.text:match("^%[.%] (%d%+%d)") or r.text:match("^%[.%] (%d)") end
     for _, r in ipairs(WC.AreaSideModel(7002, pm, px, py).groups[1].rows) do sideL[#sideL + 1] = r.n end
-    assert(table.concat(mapL, ",") == "B1,B2" and table.concat(sideL, ",") == "B1,B2" and table.concat(panelL, ",") == "B1+B2",
+    assert(table.concat(mapL, ",") == "1,2" and table.concat(sideL, ",") == "1,2" and table.concat(panelL, ",") == "1+2",
         table.concat(mapL, ",") .. " " .. table.concat(sideL, ",") .. " " .. table.concat(panelL, ","))
     restore()
 end }
@@ -9850,6 +9850,266 @@ cases[#cases + 1] = { "trail: the saved table survives a reload and keeps counti
     WC.TrailSample()
     local k = trail_keys(1443)
     assert(#k == 2 and k[1] == 605 and k[2] == 607, "old cell kept, new one added")
+end }
+
+
+-- ADDON-202: the live route follows the plan's area order, never leaves a quest out silently, builds from the log alone
+-- when the plan is empty, and our corner button keeps clear of other addons' buttons.
+local function zoram_client(liveCount, how)
+    local WC, restore = areas_client("zoramgar")
+    C_Map.GetPlayerMapPosition = function() return { GetXY = function() return 0.279, 0.215 end } end
+    C_Map.GetMapWorldSize = function() return 4500, 3000 end
+    local log = { 6501, 6502, 6503, 6504, 6922, 6563, 6921, 6511, 6512 }
+    local poi = {}
+    for i = 1, liveCount or 0 do
+        log[#log + 1] = 9500 + i
+        poi[9500 + i] = { 30 + i, 30 + (i % 7) * 4 }
+    end
+    C_QuestLog.GetNumQuestLogEntries = function() return #log end
+    C_QuestLog.GetInfo = function(i) return { questID = log[i], isHeader = false } end
+    C_QuestLog.GetQuestsOnMap = function()
+        local out = {}
+        for id, p in pairs(poi) do out[#out + 1] = { questID = id, x = p[1] / 100, y = p[2] / 100 } end
+        return out
+    end
+    for _, id in ipairs(log) do QUESTS[id] = "active" end
+    for _, id in ipairs({ 6504, 6922, 6563, 6921 }) do QUESTS[id] = "ready" end
+    if how == "readyfor" then -- the client says "ready" only through ReadyForTurnIn
+        C_QuestLog.IsComplete = function() return false end
+        C_QuestLog.ReadyForTurnIn = function(id) return QUESTS[id] == "ready" end
+    end
+    return WC, restore
+end
+
+local function area_index(WC, id)
+    for i, a in ipairs(WC.plan.areas) do if a.id == id and not a.liveAdded then return i, a end end
+end
+
+cases[#cases + 1] = { "zoram'gar: live-added tasks keep the plan's A, B, C order and the ready turn-in area is routed", function()
+    local WC, restore = zoram_client(20)
+    assert(WC.AdaptPlan() == 20)
+    local ia, a = area_index(WC, "A")
+    local ib, b = area_index(WC, "B")
+    local ic = area_index(WC, "C")
+    assert(ia and ib and ic and ia < ib and ib < ic, "the plan's areas stay in the plan's order")
+    assert(#b.tasks == 4 and #a.tasks >= 1, "no plan task was dropped or moved")
+    local pm, px, py = WC.PlayerPos()
+    local m = WC.AreaMapModel(7001, pm, px, py)
+    local to, letters = {}, {}
+    for _, bd in ipairs(m.badges) do letters[bd.letter] = bd end
+    for _, ln in ipairs(m.lines) do to[ln.to] = ln.from end
+    assert(letters.A and letters.B and letters.C, "B is drawn")
+    assert(to[b], "and routed: a line arrives at B")
+    local open = {}
+    for _, o in ipairs(WC.AreaOpenTasks(b, true)) do for _, id in ipairs(o.task.questIDs) do open[id] = o.state end end
+    assert(open[6922] == "open" and open[6563] == "open" and open[6921] == "open", "the three ready turn-ins are open stops of B")
+    assert(letters.B.count == 4 or letters.B.count == 3, tostring(letters.B.count))
+    -- one scheme: letters on areas, "n tasks" under them, plain numbers on the current area's tasks
+    for _, t in ipairs(m.tasks) do assert(t.label:match("^%d+$"), "task badge " .. t.label) end
+    for _, bd in ipairs(m.badges) do assert(bd.letter:match("^%a$") and not bd.letter:match("%d"), bd.letter) end
+    local canvas = CreateFrame("Frame", nil, UIParent)
+    canvas:SetSize(1000, 500)
+    WorldMapFrame = { GetCanvas = function() return canvas end, GetMapID = function() return 7001 end }
+    WC.RefreshMapPins()
+    for _, f in ipairs(frames) do
+        if f.num and f.shown and f.num.text then assert(not f.num.text:match("^%a%d"), "mixed label " .. f.num.text) end
+    end
+    local subs = {}
+    for _, f in ipairs(frames) do if f.sub and f.shown and f.sub.text and f.sub.text:find("task", 1, true) then subs[#subs + 1] = f.sub.text end end
+    assert(#subs >= 3, "each area reads 'n tasks'")
+    WorldMapFrame = nil
+    restore()
+end }
+
+cases[#cases + 1] = { "zoram'gar: a quest the client reports ready only through ReadyForTurnIn still holds area B open", function()
+    local WC, restore = zoram_client(3, "readyfor")
+    assert(WC.PlanQuestState(6922) == "ready")
+    WC.AdaptPlan()
+    local _, b = area_index(WC, "B")
+    assert(WC.AreaPending(b), "B has ready turn-ins: it is never dropped")
+    restore()
+end }
+
+cases[#cases + 1] = { "live adapt: another pass or fewer live quests never removes or reorders a plan area with open tasks", function()
+    local WC, restore = zoram_client(12)
+    local function order()
+        local out = {}
+        for _, a in ipairs(WC.plan.areas) do
+            if not a.liveAdded then
+                local n = 0
+                for _, t in ipairs(a.tasks) do if not t.liveAdded then n = n + 1 end end
+                out[#out + 1] = a.id .. n
+            end
+        end
+        return table.concat(out, ",")
+    end
+    local before = order()
+    for _, n in ipairs({ 12, 5, 0, 12 }) do
+        local log = { 6501, 6502, 6503, 6504, 6922, 6563, 6921, 6511, 6512 }
+        for i = 1, n do log[#log + 1] = 9500 + i QUESTS[9500 + i] = "active" end
+        C_QuestLog.GetNumQuestLogEntries = function() return #log end
+        C_QuestLog.GetInfo = function(i) return { questID = log[i], isHeader = false } end
+        WC.AdaptPlan()
+        assert(order() == before, order())
+    end
+    restore()
+end }
+
+cases[#cases + 1] = { "live adapt: a ready quest the plan lists but no area holds gets a turn-in stop", function()
+    local WC, restore = zoram_client(0)
+    WC.plan.areas[2].tasks = { WC.plan.areas[2].tasks[1] } -- B lost its other tasks: 6922 is in a step only
+    assert(WC.AdaptPlan() >= 1)
+    local found
+    for _, a in ipairs(WC.plan.areas) do
+        for _, t in ipairs(a.tasks) do if t.liveAdded and t.kind == "turnin" and t.questIDs[1] == 6922 then found = a end end
+    end
+    assert(found and found.id == "B", "its finisher is in B: B's own task")
+    restore()
+end }
+
+cases[#cases + 1] = { "live adapt: every quest it cannot place is listed under LATER with a short reason", function()
+    local WC, restore = adapt_client({ [9301] = "active", [9302] = "active", [9303] = "active", [9304] = "ready", [9305] = "active" },
+        { [9302] = { 72.0, 31.0 }, [9303] = { 72.0, 31.0 }, [9305] = { 72.0, 31.0 } })
+    UnitLevel = function() return 24 end
+    WC.db.settings.planElite = false
+    C_QuestLog.GetTitleForQuestID = function(id) return "Quest " .. id end
+    C_QuestLog.GetQuestTagInfo = function(id) return { isElite = id == 9302 } end
+    WC.QuestLevel = function(id) return id == 9303 and 30 or 24 end
+    WC.AdaptPlan()
+    local S = WC.PanelSections(7001, 5, 90)
+    local why = {}
+    for _, l in ipairs(S.later) do why[l.id] = l.text end
+    assert(why[9301] and why[9301]:find("no location on this map yet", 1, true), why[9301])
+    assert(why[9302] and why[9302]:find("Elite: needs a group", 1, true), why[9302])
+    assert(why[9303] and why[9303]:find("level 30: too high", 1, true), why[9303])
+    assert(why[9304] and why[9304]:find("turn-in NPC unknown", 1, true), why[9304])
+    assert(not why[9305], "a placeable quest is on the route, not under LATER")
+    assert(adapt_task(WC, 9305))
+    C_QuestLog.GetQuestTagInfo = nil
+    restore()
+end }
+
+cases[#cases + 1] = { "live adapt: a quest whose work or hand-in is in another zone joins that zone's trip", function()
+    local WC, restore = adapt_client({ [9401] = "active", [9402] = "ready" }, {})
+    local other = { [9401] = { 40.0, 40.0 } }
+    C_QuestLog.GetQuestsOnMap = function(map)
+        local out = {}
+        if map == 7002 then for id, p in pairs(other) do out[#out + 1] = { questID = id, x = p[1] / 100, y = p[2] / 100 } end end
+        return out
+    end
+    C_QuestLog.GetTitleForQuestID = function(id) return "Quest " .. id end
+    WC.plan.trips = WC.plan.trips or {}
+    table.insert(WC.plan.trips, { map = 7002, zone = "Elsewhere", questIDs = {}, ready = 0, todo = 0, pickups = 0, travel = {} })
+    WC.plan.finishers = WC.plan.finishers or {}
+    WC.plan.finishers[9402] = { quest = "Quest 9402", spots = { { npc = "Clerk", map = 7002, x = 20, y = 20 } } }
+    assert(WC.AdaptPlan() == 2)
+    local S = WC.PanelSections(7001, 5, 90)
+    local got = {}
+    for _, t in ipairs(S.trips) do
+        if t.map == 7002 then for _, q in ipairs(t.quests) do got[q.id] = q.ready end end
+    end
+    assert(got[9401] == false and got[9402] == true, "both quests sit in the 7002 trip")
+    assert(WC.plan.leftOut == nil, "nothing is left out")
+    for _, l in ipairs(S.later) do assert(l.id ~= 9401 and l.id ~= 9402) end
+    restore()
+end }
+
+cases[#cases + 1] = { "live route: an empty plan with zeroed basis fields builds the quest-log route and draws it", function()
+    local WC, restore = areas_client("emptybasis")
+    local log, poi = {}, {}
+    for i = 1, 37 do
+        log[#log + 1] = 9600 + i
+        if i % 3 ~= 0 then poi[9600 + i] = { 20 + i, 20 + (i % 7) * 4 } end
+    end
+    C_Map.GetPlayerMapPosition = function() return { GetXY = function() return 0.279, 0.215 end } end
+    C_QuestLog.GetNumQuestLogEntries = function() return #log end
+    C_QuestLog.GetInfo = function(i) return { questID = log[i], isHeader = false } end
+    C_QuestLog.GetQuestsOnMap = function()
+        local out = {}
+        for id, p in pairs(poi) do out[#out + 1] = { questID = id, x = p[1] / 100, y = p[2] / 100 } end
+        return out
+    end
+    C_QuestLog.GetTitleForQuestID = function(id) return "Quest " .. id end
+    for _, id in ipairs(log) do QUESTS[id] = "active" end
+    assert(#WC.plan.steps == 0 and WC.plan.areas == nil)
+    -- login: the map is not known yet, nothing is placed
+    local realBest = C_Map.GetBestMapForUnit
+    C_Map.GetBestMapForUnit = function() return nil end
+    assert(WC.AdaptPlan() == 0 and WC.plan.areas == nil)
+    -- the zone event that follows reads the map: the route is built, no quest event needed
+    C_Map.GetBestMapForUnit = realBest
+    Stub.fire(frames, "PLAYER_ENTERING_WORLD")
+    local placed = 0
+    for i = 1, 37 do if poi[9600 + i] then placed = placed + 1 end end
+    assert(WC.plan.liveRoute and WC.plan.areas and #WC.plan.areas > 0, "the route exists")
+    local tasks = 0
+    for _, a in ipairs(WC.plan.areas) do tasks = tasks + #a.tasks end
+    assert(tasks == placed, tasks .. " tasks for " .. placed .. " quests on the map")
+    local S = WC.PanelSections(7001, WC.PlayerPos())
+    assert(S.areas and S.areas.now, "the panel has a NOW area")
+    local later = {}
+    for _, l in ipairs(S.later) do later[l.id] = l.text end
+    for i = 1, 37 do
+        local id = 9600 + i
+        assert(poi[id] or (later[id] and later[id]:find("no location on this map yet", 1, true)), "quest " .. id .. " is routed or listed with a reason")
+    end
+    local canvas = CreateFrame("Frame", nil, UIParent)
+    canvas:SetSize(1000, 500)
+    WorldMapFrame = { GetCanvas = function() return canvas end, GetMapID = function() return 7001 end }
+    WC.RefreshMapPins()
+    assert(area_letters(frames) ~= "", "areas are drawn on the map")
+    WorldMapFrame = nil
+    restore()
+end }
+
+-- Our corner button and another addon's button there.
+local function corner_map(withOpenMap)
+    local WC, _, canvas = side_map(true, false)
+    local t = CreateFrame("Frame", nil, WorldMapFrame)
+    t.OpenButton = CreateFrame("Button", nil, t)
+    t.CloseButton = CreateFrame("Button", nil, t)
+    t.OpenButton.shown, t.CloseButton.shown = false, false
+    WorldMapFrame.SidePanelToggle = t
+    canvas.GetRight, canvas.GetBottom, canvas.GetLeft, canvas.GetTop = function() return 1300 end, function() return 100 end, function() return 100 end, function() return 800 end
+    local other
+    if withOpenMap then
+        other = CreateFrame("Button", "OpenMapButton", WorldMapFrame)
+        other.GetLeft, other.GetRight, other.GetBottom, other.GetTop = function() return 1272 end, function() return 1304 end, function() return 98 end, function() return 130 end
+        other.w, other.h = 32, 32
+        _G.OpenMapButton = other
+    end
+    WC.PlacePlanTab()
+    return WC, canvas, other
+end
+
+cases[#cases + 1] = { "plan tab: without OpenMap it sits in the corner; with OpenMap's button there it moves left of it", function()
+    local WC, canvas = corner_map(false)
+    local a = WC.planTab.anchors.BOTTOMRIGHT
+    assert(WC.planTabAnchor == "corner" and a[2] == canvas and a[4] == 0 and a[5] == 0 and WC.planTabShift == 0, "the corner, as before")
+    WorldMapFrame, QuestMapFrame = nil, nil
+    local WC2, canvas2, other = corner_map(true)
+    local a2 = WC2.planTab.anchors.BOTTOMRIGHT
+    assert(WC2.planTabAnchor == "corner" and a2[2] == canvas2 and a2[4] < 0, "moved left")
+    local mine = { left = 1300 + a2[4] - 32, right = 1300 + a2[4], bottom = 100, top = 132 }
+    assert(not WC2.RectsOverlap(mine, { left = 1272, right = 1304, bottom = 98, top = 130 }), "no overlap with OpenMap's button")
+    assert(WC2.openMapSeen == true, "found by its frame")
+    other:Hide()
+    WC2.PlacePlanTab()
+    assert(WC2.planTab.anchors.BOTTOMRIGHT[4] == 0, "OpenMap gone: back in the corner")
+    _G.OpenMapButton = nil
+    WorldMapFrame, QuestMapFrame = nil, nil
+end }
+
+cases[#cases + 1] = { "plan tab: the corner shift clears a row of neighbours and an unknown layout shifts nothing", function()
+    local corner = { right = 1000, bottom = 0 }
+    local function r(l, rr) return { left = l, right = rr, bottom = -2, top = 30 } end
+    fresh_client(nil)
+    local WC = WoWCompanion
+    assert(WC.CornerShift(corner, { 32, 32 }, {}) == 0)
+    assert(WC.CornerShift(corner, { 32, 32 }, { r(960, 1004) }) == 44)
+    assert(WC.CornerShift(corner, { 32, 32 }, { r(960, 1004), r(912, 956) }) == 92, "two neighbours in a row")
+    assert(WC.CornerShift(corner, { 32, 32 }, { r(600, 640) }) == 0, "far away: no shift")
+    assert(WC.CornerShift(nil, { 32, 32 }, { r(960, 1004) }) == 0)
 end }
 
 local failed = 0

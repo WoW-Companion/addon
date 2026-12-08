@@ -491,12 +491,32 @@ function WC.PlayerPos()
     return map, x * 100, y * 100
 end
 
+-- True when the quest is in the log and ready to hand in: ReadyForTurnIn, then IsComplete, then the legacy flag.
+-- One reading for every reader (the area view, NOW, HERE, the live route), so a quest the client calls ready by only
+-- one of the three is ready everywhere: a plan area with a ready turn-in is never read as "waiting" and dropped.
+local function log_ready(id)
+    local q = C_QuestLog
+    if not q then return false end
+    if q.IsQuestFlaggedCompleted and q.IsQuestFlaggedCompleted(id) then return false end
+    if q.GetLogIndexForQuestID and not q.GetLogIndexForQuestID(id) then return false end
+    if q.ReadyForTurnIn and q.ReadyForTurnIn(id) then return true end
+    if q.IsComplete and q.IsComplete(id) then return true end
+    local idx = q.GetLogIndexForQuestID and q.GetLogIndexForQuestID(id)
+    if idx and GetQuestLogTitle then
+        local ok, _, _, _, header, _, isComplete = pcall(GetQuestLogTitle, idx)
+        return ok and not header and (isComplete == 1 or isComplete == true)
+    end
+    return false
+end
+
+WC.LogReady = log_ready
+
 -- "turnedin", "ready" (objectives finished), "active" (in the log) or "none".
 function WC.PlanQuestState(questID)
     local q = C_QuestLog
     if q and q.IsQuestFlaggedCompleted and q.IsQuestFlaggedCompleted(questID) then return "turnedin" end
     if q and q.GetLogIndexForQuestID and q.GetLogIndexForQuestID(questID) then
-        if q.IsComplete and q.IsComplete(questID) then return "ready" end
+        if log_ready(questID) then return "ready" end
         return "active"
     end
     return "none"
@@ -1220,6 +1240,8 @@ local function refresh_panel()
     if WC.Refresh and f and (f:IsShown() or (WC.db.settings and WC.db.settings.tracker)) then WC.Refresh() end
 end
 
+local ZONE_EVENTS = { ZONE_CHANGED = true, ZONE_CHANGED_INDOORS = true, ZONE_CHANGED_NEW_AREA = true, PLAYER_ENTERING_WORLD = true }
+
 -- Everything that follows the quest log and talents: plan marks, the map, the panel.
 function WC.LiveUpdate(event, a, b)
     if event ~= "ZONE_CHANGED" and event ~= "ZONE_CHANGED_INDOORS" and event ~= "ZONE_CHANGED_NEW_AREA"
@@ -1232,8 +1254,9 @@ function WC.LiveUpdate(event, a, b)
             WC.PlanScan()
         end)
     end
+    -- A zone change counts too: the quest map data of a new map is read then, not at login, when the map is not known yet.
     if WC.AdaptSoon and (event == "QUEST_ACCEPTED" or event == "QUEST_LOG_UPDATE" or event == "QUEST_REMOVED"
-        or event == "QUEST_TURNED_IN" or event == "PLAYER_LEVEL_UP") then
+        or event == "QUEST_TURNED_IN" or event == "PLAYER_LEVEL_UP" or event == "ZONE_CHANGED_NEW_AREA" or event == "PLAYER_ENTERING_WORLD") then
         WC.AdaptSoon()
     end
     if WC.liveState then WC.liveState.at = -1e9 end -- quest progress: order again now, a turn-in just made ready leads at once
@@ -1480,22 +1503,6 @@ end
 
 WC.TURNIN_YARDS = 300 -- a ready quest's finisher this close on the same continent still counts as "here"
 WC.PLAN_STALE_SECONDS = 1800 -- a plan older than this may be out of step with the log
-
--- True when the quest is in the log and ready to hand in: ReadyForTurnIn, then IsComplete, then the legacy flag.
-local function log_ready(id)
-    local q = C_QuestLog
-    if not q then return false end
-    if q.IsQuestFlaggedCompleted and q.IsQuestFlaggedCompleted(id) then return false end
-    if q.GetLogIndexForQuestID and not q.GetLogIndexForQuestID(id) then return false end
-    if q.ReadyForTurnIn and q.ReadyForTurnIn(id) then return true end
-    if q.IsComplete and q.IsComplete(id) then return true end
-    local idx = q.GetLogIndexForQuestID and q.GetLogIndexForQuestID(id)
-    if idx and GetQuestLogTitle then
-        local ok, _, _, _, header, _, isComplete = pcall(GetQuestLogTitle, idx)
-        return ok and not header and (isComplete == 1 or isComplete == true)
-    end
-    return false
-end
 
 -- The quest ids in the log that are ready, sorted. Walks the log when the client lists it, else the plan's own ids.
 local function ready_ids(p)
@@ -2133,7 +2140,6 @@ function WC.HereTick(mapID, px, py)
 end
 
 local TRAIN_EVENTS = { SPELLS_CHANGED = true, LEARNED_SPELL_IN_TAB = true }
-local ZONE_EVENTS = { ZONE_CHANGED = true, ZONE_CHANGED_INDOORS = true, ZONE_CHANGED_NEW_AREA = true, PLAYER_ENTERING_WORLD = true }
 local events = CreateFrame("Frame")
 for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_LOGOUT", "QUEST_ACCEPTED", "QUEST_LOG_UPDATE", "QUEST_TURNED_IN", "QUEST_REMOVED",
     "PLAYER_LEVEL_UP", "SPELLS_CHANGED", "LEARNED_SPELL_IN_TAB", "PLAYER_TALENT_UPDATE", "CHARACTER_POINTS_CHANGED",
@@ -2502,12 +2508,12 @@ function WC.AreaMapModel(mapID, pm, px, py)
     if cur then
         for _, o in ipairs(WC.AreaOpenTasks(cur, true)) do
             local x, y = WC.AreaTaskLive(cur, o.task)
-            if cur.map == mapID and x then m.tasks[#m.tasks + 1] = { n = o.n, label = cur.id .. o.n, task = o.task, x = x, y = y } end
+            if cur.map == mapID and x then m.tasks[#m.tasks + 1] = { n = o.n, label = tostring(o.n), task = o.task, x = x, y = y } end
         end
         if cur.map == mapID then -- a ready turn-in close by comes first, drawn as the current badge
             local live = select(2, pcall(WC.AreaLiveTurnIns, cur, pm, px, py))
             for k, t in ipairs(type(live) == "table" and live or {}) do
-                table.insert(m.tasks, k, { n = #cur.tasks + k, label = cur.id .. (#cur.tasks + k), task = t, x = t.x, y = t.y, now = true })
+                table.insert(m.tasks, k, { n = #cur.tasks + k, label = tostring(#cur.tasks + k), task = t, x = t.x, y = t.y, now = true })
             end
         end
         local prev
