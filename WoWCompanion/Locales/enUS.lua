@@ -827,6 +827,11 @@ local L = {
     WHATS_NEW_0_6_89_4 = "Quests that cannot be placed wait in one closed \"Can't place\" group instead of LATER.",
     WHATS_NEW_0_6_89_5 = "Fixed a Lua error when you pulled a boss: the addon no longer reads your stats or other game values the game hides during the fight.",
     WHATS_NEW_0_6_89_6 = "Your stats are recorded after the boss fight ends, not during it.",
+    WHATS_NEW_0_6_90_1 = "The map route keeps the plan's order; a plan area with a ready turn-in is never dropped.",
+    WHATS_NEW_0_6_90_2 = "New quests join the route by distance; one that can't be placed is listed under LATER, with why.",
+    WHATS_NEW_0_6_90_3 = "With no plan data, the route is built from your quest log and drawn on the map.",
+    WHATS_NEW_0_6_90_4 = "Task badges are plain numbers; areas keep their letters and \"n tasks\".",
+    WHATS_NEW_0_6_90_5 = "The plan button in the map corner moves aside for other addons' buttons, such as OpenMap's.",
 }
 
 WC.L = setmetatable(L, { __index = function(_, key) return key end })

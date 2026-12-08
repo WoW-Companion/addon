@@ -1,5 +1,0 @@
-- The map route keeps the plan's order; a plan area with a ready turn-in is never dropped.
-- New quests join the route by distance; one that can't be placed is listed under LATER, with why.
-- With no plan data, the route is built from your quest log and drawn on the map.
-- Task badges are plain numbers; areas keep their letters and "n tasks".
-- The plan button in the map corner moves aside for other addons' buttons, such as OpenMap's.
