@@ -19,7 +19,7 @@ for name in ([[
     UIDropDownMenu_SetWidth UIDropDownMenu_SetText UIDropDownMenu_Initialize UIDropDownMenu_CreateInfo UIDropDownMenu_AddButton
     ChatEdit_InsertLink InterfaceOptions_AddCategory InterfaceOptionsFrame_OpenToCategory
     QuestMapFrame_OpenToQuestDetails QuestLog_OpenToQuest SelectQuestLogEntry OpenWorldMap
-    IsShiftKeyDown IsControlKeyDown IsMetaKeyDown IsIndoors InCombatLockdown GetCursorPosition GetScreenHeight GetCVar
+    IsShiftKeyDown IsControlKeyDown IsMetaKeyDown IsIndoors InCombatLockdown IsEncounterInProgress GetCursorPosition GetScreenHeight GetCVar
     GetBuildInfo GetAddOnMetadata GetAddOnInfo GetRealmName GetZoneText GetMinimapShape GetPlayerFacing GetBindingKey GetBindLocation GetItemCount GetItemCooldown
     GetFileIDFromPath
     UnitName UnitLevel UnitClass UnitRace UnitFactionGroup UnitExists UnitGUID UnitReaction UnitOnTaxi UnitInVehicle UnitIsDeadOrGhost IsInInstance UnitXP UnitXPMax UnitStat UnitArmor UnitAttackPower

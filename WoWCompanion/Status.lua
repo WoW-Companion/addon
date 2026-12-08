@@ -89,8 +89,8 @@ function WC.PrintStatus()
     for _, name in ipairs(SLOTS) do have[name] = installed(name) end
     local lines = WC.StatusLines({
         version = WC.Version(), build = build, digest = WoWCompanionDigest, db = WC.db or {},
-        player = UnitName("player"), now = time(), installed = have,
-        captured = WC.OwnCapturedAt(UnitName("player")),
+        player = WC.Me(), now = time(), installed = have,
+        captured = WC.OwnCapturedAt(WC.Me()),
     })
     for _, line in ipairs(lines) do print(line) end
 end

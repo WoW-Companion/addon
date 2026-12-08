@@ -19,6 +19,63 @@ function WC.Clean(v)
     return nil
 end
 
+-- True for a secret value (the client's issecretvalue, when it exists). A secret value cannot be compared,
+-- used in arithmetic, concatenated, indexed or used as a table key: every read of a client value that can
+-- be secret goes through WC.Clean, WC.CleanNum, WC.CleanStr or WC.Me before it is used.
+function WC.IsSecret(v)
+    if not issecretvalue then return false end
+    local ok, secret = pcall(issecretvalue, v)
+    return not ok or secret and true or false
+end
+
+-- A finite number, or nil for a secret value, a non-number or NaN.
+function WC.CleanNum(v)
+    v = WC.Clean(v)
+    if type(v) == "number" and v == v then return v end
+    return nil
+end
+
+-- A string, or nil for a secret value or a non-string.
+function WC.CleanStr(v)
+    v = WC.Clean(v)
+    if type(v) == "string" then return v end
+    return nil
+end
+
+-- The player's name, or nil when the client has none or returns a secret value.
+function WC.Me()
+    if not UnitName then return nil end
+    local ok, name = pcall(UnitName, "player")
+    if not ok then return nil end
+    return WC.CleanStr(name)
+end
+
+-- The realm name, or nil when the client has none or returns a secret value.
+function WC.Realm()
+    if not GetRealmName then return nil end
+    local ok, realm = pcall(GetRealmName)
+    if not ok then return nil end
+    return WC.CleanStr(realm)
+end
+
+-- True while a boss encounter is in progress. The client hands out secret values for unit data from the pull,
+-- before InCombatLockdown() is true, so nothing is read or recorded in that window. ENCOUNTER_START and
+-- ENCOUNTER_END are authoritative once seen; until then the client's IsEncounterInProgress answers, when it has one.
+local encounter -- nil until an encounter event is seen
+function WC.InEncounter()
+    if encounter ~= nil then return encounter end
+    if IsEncounterInProgress then
+        local ok, v = pcall(IsEncounterInProgress)
+        if ok and WC.Clean(v) == true then return true end
+    end
+    return false
+end
+local encounterFrame = CreateFrame("Frame")
+for _, e in ipairs({ "ENCOUNTER_START", "ENCOUNTER_END" }) do pcall(encounterFrame.RegisterEvent, encounterFrame, e) end
+encounterFrame:SetScript("OnEvent", function(_, event)
+    encounter = event == "ENCOUNTER_START"
+end)
+
 -- Display-time filter for advice text (digest, plan, answers): the client's default font lacks many symbols
 -- and draws a box for each. Maps the common ones to safe ones and drops emoji and anything above U+2BFF.
 -- Only non-ASCII characters are touched, so item/spell links (|H..|h), colour escapes (|c..|r) and texture
@@ -174,7 +231,7 @@ loader:SetScript("OnEvent", function(_, _, name)
     WoWCompanionDB = WoWCompanionDB or {}
     WC.db = WoWCompanionDB
     WC.ResetCaptureSnapshot()
-    WC.OwnCapturedAt(UnitName("player")) -- snapshot ForeverScribe's on-disk capture time before its login refresh
+    WC.OwnCapturedAt(WC.Me()) -- snapshot ForeverScribe's on-disk capture time before its login refresh
     WC.InitSettings(WC.db)
     WC.CreatePanel()
     WC.CreateTracker()

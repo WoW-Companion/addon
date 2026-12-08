@@ -8,7 +8,7 @@ local L = WC.L
 local GOLD = { 1, 0.82, 0 }
 
 local function entry()
-    local d = WC.EntryFor(WoWCompanionDigest, UnitName("player"))
+    local d = WC.EntryFor(WoWCompanionDigest, WC.Me())
     return type(d) == "table" and WC.SchemaOK(d.schema) and d or nil
 end
 
@@ -21,7 +21,7 @@ end
 
 -- The slot name of an item (from the client's own item data), or nil when it is not known yet.
 local function slot_of(id)
-    local loc = GetItemInfoInstant and select(4, GetItemInfoInstant(id))
+    local loc = GetItemInfoInstant and WC.CleanStr(select(4, GetItemInfoInstant(id)))
     if type(loc) ~= "string" or loc == "" then return nil end
     local name = _G[loc]
     return type(name) == "string" and name or nil

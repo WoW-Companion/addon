@@ -131,7 +131,7 @@ end
 -- The record for this character, created on first use.
 local function record()
     if not (WC.db and UnitName and GetRealmName) then return nil end
-    local name, realm = UnitName("player"), GetRealmName()
+    local name, realm = WC.Me(), WC.Realm()
     if type(name) ~= "string" or name == "" then return nil end
     if type(WC.db.characters) ~= "table" then WC.db.characters = {} end
     local key = (realm or "") .. ":" .. name

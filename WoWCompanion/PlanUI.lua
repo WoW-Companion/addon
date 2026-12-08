@@ -1320,7 +1320,7 @@ local function placeMinimap(m, mapID, px, py, step)
     local indoors = IsIndoors and IsIndoors()
     local radius = (indoors and MINIMAP_YARDS_INDOORS or MINIMAP_YARDS)[zoom] or (indoors and 100 or MINIMAP_YARDS[3])
     local facing
-    if GetCVar and GetCVar("rotateMinimap") == "1" and GetPlayerFacing then facing = GetPlayerFacing() end
+    if GetCVar and GetCVar("rotateMinimap") == "1" and GetPlayerFacing then facing = WC.CleanNum(GetPlayerFacing()) end
     local x, y, angle, edge = WC.MinimapPlace(dist, bearing, facing, radius, half)
     x, y, edge = WC.MinimapKeepClear(x, y, angle, half, WC.Setting("minimapBadgeSize"), edge)
     m:ClearAllPoints()

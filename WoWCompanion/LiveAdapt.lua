@@ -168,7 +168,7 @@ end
 
 local function zone_name(map)
     local ok, info = pcall(function() return C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(map) end)
-    local name = ok and type(info) == "table" and info.name
+    local name = ok and type(info) == "table" and not WC.IsSecret(info) and info.name
     return type(name) == "string" and name ~= "" and WC.Clean(name) or L.AREA_LIVE_ZONE
 end
 
@@ -278,7 +278,7 @@ function WC.AdaptPlan()
     local ok, n = pcall(function()
         strip(p)
         p.adapted = {}
-        local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+        local map = C_Map and C_Map.GetBestMapForUnit and WC.CleanNum(C_Map.GetBestMapForUnit("player"))
         if not map then return 0 end
         local route = needs_route(p, map)
         if not (route or WC.AreaViewOn()) then return 0 end
