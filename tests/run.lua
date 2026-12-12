@@ -9423,6 +9423,210 @@ cases[#cases + 1] = { "ready turn-in: a Questie that errors leaves the panel wor
     _G.QuestieLoader = nil
 end }
 
+-- Quest data paths: the same quests are served through GetLibQuestieDB (api), the LibQuestieDB global, Questie's own
+-- loader, or nothing. Each stub answers the same fixture: quest 701 ends at creature 9001 (area 4000, map 7001);
+-- quest 705 has a creature objective (9003) and an object objective (9004), both with spawns on map 7001.
+local QD_SPAWNS = { [9001] = { [4000] = { { 70, 40 } } }, [9003] = { [4000] = { { 61, 33 } } } }
+local QD_AREA_MAP = "return {\n    [0] = 0, -- fail safe [9] = 9\n    [4000] = 1111,\n}"
+local QD_AREA_OVERRIDE = "return {\n    [4000] = 7001,\n}"
+local function qd_lib(calls)
+    local function count(k) calls[k] = (calls[k] or 0) + 1 end
+    return {
+        Quest = {
+            finishedBy = function(id) count("finishedBy") if id == 701 then return { { 9001 }, {} } end return id == 702 and { {}, { 9100 } } or nil end,
+            objectives = function(id) if id == 705 then return { { { 9003, "Boar" } }, { { 9004, "Chest" } } } end return nil end,
+        },
+        Npc = {
+            name = function(id) return id == 9001 and "Grom'gol Clerk" or nil end,
+            spawns = function(id) return QD_SPAWNS[id] end,
+        },
+        Object = {
+            name = function(id) return id == 9100 and "Old Chest" or nil end,
+            spawns = function(id) if id == 9004 then return { [4000] = { { 12, 13 } } } end if id == 9100 then return { [4000] = { { 20, 21 } } } end end,
+        },
+        Support = { Get = function(name) return name == "ZoneDB" and { private = { areaIdToUiMapId = QD_AREA_MAP, areaIdToUiMapIdOverride = QD_AREA_OVERRIDE } } or nil end },
+        RequireContract = function(n) count("RequireContract") return n <= 5 end,
+    }
+end
+local function qd_loader(calls, listShape)
+    local function count(k) calls[k] = (calls[k] or 0) + 1 end
+    local db = {
+        GetQuest = function(id)
+            count("GetQuest")
+            if id == 701 then return { Finisher = listShape and { NPC = { 9001 } } or { Id = 9001, Type = "monster" } } end
+            if id == 705 then return { ObjectiveData = { { Type = "monster", spawnList = { [9003] = { Spawns = QD_SPAWNS[9003] } } } } } end
+        end,
+        GetNPC = function(_, id) if id == 9001 then return { id = 9001, name = "Grom'gol Clerk", spawns = QD_SPAWNS[9001] } end end,
+        GetObject = function() end,
+    }
+    local zones = { GetUiMapIdByAreaId = function(_, area) return area == 4000 and 7001 or nil end }
+    return { ImportModule = function(_, name) count("ImportModule") return name == "QuestieDB" and db or name == "ZoneDB" and zones or nil end }
+end
+local function qd_clear() _G.GetLibQuestieDB, _G.LibQuestieDB, _G.QuestieLoader = nil, nil, nil end
+-- Sets the globals for one path: api (with the older ones also present), global (with the loader also present),
+-- loader, none. Returns the calls counter.
+local function qd_env(path, listShape)
+    qd_clear()
+    local calls = { asked = {} }
+    if path == "api" then
+        local lib = qd_lib(calls)
+        _G.GetLibQuestieDB = function(contract, name) calls.asked[#calls.asked + 1] = contract .. ":" .. tostring(name) return lib end
+        _G.LibQuestieDB = qd_lib({})
+        _G.QuestieLoader = qd_loader(calls)
+    elseif path == "global" then
+        _G.LibQuestieDB = qd_lib(calls)
+        _G.QuestieLoader = qd_loader(calls)
+    elseif path == "loader" then
+        _G.QuestieLoader = qd_loader(calls, listShape)
+    end
+    return calls
+end
+-- What the plan does for a ready unplanned quest: NOW's step, the badge, whether it stays Unplanned, the objective spot.
+local function qd_result(path, listShape)
+    local WC = live_client(70, 39)
+    local calls = qd_env(path, listShape)
+    QUESTS[701] = "ready"
+    turnin_log({ 701 })
+    WC.LiveUpdate("QUEST_LOG_UPDATE")
+    local s = WC.PlanNext()
+    local groups = WC.MapBadgeGroups(7001, 70, 39)
+    local ox, oy = WC.RuntimeSpot(705, 7001)
+    local sig = string.format("%s|%s|%s|%s|%s|%s|unplanned=%d|badge=%s|spot=%s,%s", tostring(s and s.kind), tostring(s and s.questID),
+        tostring(s and s.map), tostring(s and s.x), tostring(s and s.y), tostring(s and s.label), #WC.UnplannedQuests(),
+        tostring(groups[1] and groups[1].isNext and groups[1].steps[1].questID), tostring(ox), tostring(oy))
+    local got = WC.QuestDataPath()
+    qd_clear()
+    return sig, calls, got, WC
+end
+
+local QD_PLAN = "turnin|701|7001|70|40|Turn in: ?|unplanned=0|badge=701|spot=61,33"
+
+for _, row in ipairs({
+    { "the library", "api" }, { "the global", "global" }, { "Questie's loader", "loader" }, { "Questie's loader, finishers as a list", "loader", true },
+}) do
+    cases[#cases + 1] = { "quest data: " .. row[1] .. " gives the same plan", function()
+        local sig, _, path = qd_result(row[2], row[3])
+        assert(path == row[2] and sig == QD_PLAN, sig)
+    end }
+end
+
+cases[#cases + 1] = { "quest data: with no source the quest gets no spot", function()
+    local sig, _, path = qd_result("none")
+    assert(path == "none" and not sig:find("turnin|701", 1, true) and sig:find("spot=nil,nil", 1, true), sig)
+end }
+
+cases[#cases + 1] = { "quest data: the library wins over the global and the loader, and is asked once for contract 6 by name", function()
+    local WC = live_client(70, 39)
+    local calls = qd_env("api")
+    for _ = 1, 3 do WC.QuestData() end
+    assert(#WC.FinisherSpots(WC.plan, 701, 7001) == 1 and WC.QuestDataPath() == "api")
+    assert(#calls.asked == 1 and calls.asked[1] == "6:WoWCompanion", table.concat(calls.asked, ","))
+    assert((calls.finishedBy or 0) > 0 and not calls.ImportModule and not calls.GetQuest and not calls.RequireContract)
+    qd_clear()
+end }
+
+cases[#cases + 1] = { "quest data: a refused library falls through to the global without printing", function()
+    local WC = live_client(70, 39)
+    PRINTED = {}
+    local calls = qd_env("global")
+    _G.GetLibQuestieDB = function() calls.asked[#calls.asked + 1] = "refused" return nil, "needs a newer QuestieDB" end
+    assert(WC.QuestDataPath() == "global" and #calls.asked == 1 and calls.RequireContract == 1)
+    assert(#PRINTED == 0, "the refusal is QuestieDB's to show: " .. table.concat(PRINTED, "\n"))
+    qd_clear()
+end }
+
+cases[#cases + 1] = { "quest data: a refused library with no global falls through to the loader without printing", function()
+    local WC = live_client(70, 39)
+    PRINTED = {}
+    qd_env("loader")
+    _G.GetLibQuestieDB = function() return nil, "refused" end
+    assert(WC.QuestDataPath() == "loader" and #PRINTED == 0)
+    qd_clear()
+end }
+
+cases[#cases + 1] = { "quest data: a global that fails its contract check is passed over", function()
+    local WC = live_client(70, 39)
+    qd_env("loader")
+    _G.LibQuestieDB = { RequireContract = function() return false, "contract 5 is gone" end }
+    assert(WC.QuestDataPath() == "loader")
+    qd_clear()
+end }
+
+cases[#cases + 1] = { "quest data: a global and a library that raise are passed over", function()
+    local WC = live_client(70, 39)
+    qd_env("loader")
+    _G.LibQuestieDB = { RequireContract = function() error("boom") end }
+    _G.GetLibQuestieDB = function() error("boom") end
+    assert(WC.QuestDataPath() == "loader")
+    qd_clear()
+end }
+
+cases[#cases + 1] = { "quest data: no source, or one that errors, leaves the panel working", function()
+    local WC = live_client(70, 39)
+    qd_clear()
+    assert(WC.QuestData() == nil and WC.QuestDataPath() == "none")
+    local bad = qd_lib({})
+    bad.Quest.finishedBy = function() error("changed API") end
+    bad.Support.Get = function() error("changed API") end
+    _G.GetLibQuestieDB = function() return bad end
+    QUESTS[704] = "ready"
+    turnin_log({ 704 })
+    WC.LiveUpdate("QUEST_LOG_UPDATE")
+    assert(now_quest(WC) ~= 704 and #WC.LiveTurnInSteps() == 0 and WC.PanelSections(7001, 70, 39))
+    assert(WC.RuntimeSpot(705, 7001) == nil)
+    qd_clear()
+end }
+
+cases[#cases + 1] = { "quest data: a library without the entities gives nothing and breaks nothing", function()
+    local WC = live_client(70, 39)
+    qd_clear()
+    _G.GetLibQuestieDB = function() return {} end
+    assert(WC.PanelSections(7001, 70, 39) and WC.RuntimeSpot(705, 7001) == nil and #WC.FinisherSpots(WC.plan, 701, 7001) == 0)
+    qd_clear()
+end }
+
+cases[#cases + 1] = { "quest data: the library's area map is read as data, the override wins, a comment is ignored", function()
+    local WC = live_client(70, 39)
+    qd_env("api")
+    local data = WC.QuestData()
+    assert(data.uiMap(4000) == 7001 and data.uiMap(0) == 0 and data.uiMap(9) == nil and data.uiMap(5) == nil)
+    local kind, id = data.finisher(702)
+    assert(kind == "object" and id == 9100 and data.entity("object", id).name == "Old Chest")
+    assert(data.finisher(1) == nil and data.entity("monster", 1) == nil)
+    qd_clear()
+end }
+
+local function qd_status(paths)
+    local want = { api = "contract 6", global = "contract 5", loader = "older Questie", none = "none found" }
+    for _, path in ipairs(paths) do
+        fresh_client(nil)
+        qd_env(path)
+        PRINTED = {}
+        SlashCmdList.WOWC("status")
+        local text = table.concat(PRINTED, "\n")
+        assert(text:find("Quest data: ", 1, true) and text:find(want[path], 1, true), path .. "\n" .. text)
+        assert(WoWCompanion.QuestDataPath() == path)
+        qd_clear()
+    end
+end
+for _, path in ipairs({ "api", "global", "loader", "none" }) do
+    cases[#cases + 1] = { "quest data: /wowc status names the " .. path .. " path", function() qd_status({ path }) end }
+end
+
+-- Deprecation watch (report-only): prints each name this addon calls that the pinned copy of upstream's deprecations
+-- list names. It never fails. Refresh the fixture when upstream's list changes.
+cases[#cases + 1] = { "quest data: deprecation watch (report-only)", function()
+    local WC = live_client(70, 39)
+    local pinned = dofile("tests/fixtures/questiedb_deprecations.lua")
+    local listed = {}
+    for _, name in ipairs(pinned.names) do listed[name] = true end
+    local hits = 0
+    for _, name in ipairs(WC.QUEST_DATA_CALLS) do
+        if listed[name] then hits = hits + 1 report("DEPRECATION WATCH: this addon calls " .. name .. ", which QuestieDB " .. pinned.pinned .. " deprecates") end
+    end
+    report(string.format("deprecation watch: %d of %d names called are on the list pinned from QuestieDB %s", hits, #WC.QUEST_DATA_CALLS, pinned.pinned))
+end }
+
 cases[#cases + 1] = { "area task text: live per-objective counts, finished parts ticked off", function()
     local WC = plan_client("full")
     local task = { kind = "hunt", questIDs = { 6143, 6027 },

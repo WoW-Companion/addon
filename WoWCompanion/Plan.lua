@@ -1531,27 +1531,25 @@ end
 
 -- Where a quest is handed in: the plan's finishers row, else (an older plan) its own turn-in steps, guidance and
 -- here blocks. { { npc, map, x, y, place } } or {}.
--- Questie's runtime data (GPL: its loaded modules are only called, nothing is copied here). The quest's finisher
--- NPC or object and its spawns on mapID, as { { npc, map, x, y } }; {} when Questie is absent or answers anything
--- unexpected. Read-only, every access guarded; a hit is remembered, a miss only while Questie itself answered.
+-- The other quest database's runtime data, read through WC.QuestData (QuestData.lua; GPL: its loaded data is only
+-- called, nothing is copied here). The quest's finisher NPC or object and its spawns on mapID, as
+-- { { npc, map, x, y } }; {} when no quest data is there or it answers anything unexpected. Read-only, every access
+-- guarded; a hit is remembered, a miss only while the data itself answered.
 local questie_seen = {}
 local function questie_spots(id, mapID)
     if not (id and mapID) then return {} end
     local key = id .. ":" .. mapID
     if questie_seen[key] then return questie_seen[key] end
     local ok, spots, answered = pcall(function()
-        local loader = _G.QuestieLoader
-        if type(loader) ~= "table" or type(loader.ImportModule) ~= "function" then return {}, false end
-        local db, zones = loader:ImportModule("QuestieDB"), loader:ImportModule("ZoneDB")
-        if type(db) ~= "table" or type(zones) ~= "table" then return {}, false end
-        local quest = db.GetQuest(id)
-        local fin = type(quest) == "table" and quest.Finisher
-        if type(fin) ~= "table" or not tonumber(fin.Id) then return {}, true end
-        local npc = fin.Type == "object" and db:GetObject(fin.Id) or db:GetNPC(fin.Id)
+        local data = WC.QuestData()
+        if not data then return {}, false end
+        local kind, finisherID = data.finisher(id)
+        if not finisherID then return {}, true end
+        local npc = data.entity(kind, finisherID)
         if type(npc) ~= "table" or type(npc.spawns) ~= "table" then return {}, true end
         local out = {}
         for area, list in pairs(npc.spawns) do
-            if type(list) == "table" and zones:GetUiMapIdByAreaId(area) == mapID then
+            if type(list) == "table" and data.uiMap(area) == mapID then
                 for _, pt in ipairs(list) do
                     local x, y = type(pt) == "table" and tonumber(pt[1]), type(pt) == "table" and tonumber(pt[2])
                     if x and y and x >= 0 and x <= 100 and y >= 0 and y <= 100 then

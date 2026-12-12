@@ -1,0 +1,2 @@
+- Quest spots now come from QuestieDB's supported library, and older Questie still works.
+- /wowc status shows which quest data source answered.

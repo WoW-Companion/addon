@@ -54,7 +54,7 @@ function WC.PruneAsks(db, file, now)
     return dropped
 end
 
--- Builds the status lines from plain values: info = { version, build, digest, db, player, now, installed }.
+-- Builds the status lines from plain values: info = { version, build, digest, db, player, now, installed, questData }.
 function WC.StatusLines(info)
     local out = { L.STATUS_TITLE }
     out[#out + 1] = string.format(L.STATUS_VERSION, tostring(info.version or L.STATUS_UNKNOWN), tostring(info.build or L.STATUS_UNKNOWN))
@@ -76,6 +76,7 @@ function WC.StatusLines(info)
     for _, name in ipairs(SLOTS) do
         out[#out + 1] = string.format(L.STATUS_SLOT, name, info.installed[name] and L.STATUS_INSTALLED or L.STATUS_MISSING)
     end
+    if info.questData then out[#out + 1] = string.format(L.STATUS_QUEST_DATA, info.questData) end
     return out
 end
 
@@ -91,6 +92,7 @@ function WC.PrintStatus()
         version = WC.Version(), build = build, digest = WoWCompanionDigest, db = WC.db or {},
         player = WC.Me(), now = time(), installed = have,
         captured = WC.OwnCapturedAt(WC.Me()),
+        questData = WC.QuestDataLabel and WC.QuestDataLabel(),
     })
     for _, line in ipairs(lines) do print(line) end
 end

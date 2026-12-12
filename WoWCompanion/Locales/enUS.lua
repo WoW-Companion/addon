@@ -646,6 +646,7 @@ local L = {
     STATUS_DIGEST_NONE = "  Digest: none yet",
     STATUS_QUEUED = "  Questions waiting for the app: %d (oldest %s)",
     STATUS_SLOT = "  %s: %s",
+    STATUS_QUEST_DATA = "  Quest data: %s",
     STATUS_INSTALLED = "installed",
     STATUS_MISSING = "not installed",
 
