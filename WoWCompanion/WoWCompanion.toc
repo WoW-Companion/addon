@@ -13,6 +13,7 @@ Panel.lua
 Settings.lua
 Options.lua
 Tracker.lua
+QuestData.lua
 Plan.lua
 LiveAdapt.lua
 LiveOrder.lua

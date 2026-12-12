@@ -115,23 +115,18 @@ local function client_spot(id, map)
     end
 end
 
--- The runtime quest data the addon already reads for turn-ins: the first objective spawn on this map. Every access
--- is guarded; anything unexpected gives nothing.
+-- The runtime quest data the addon already reads for turn-ins (through WC.QuestData): the first objective spawn on
+-- this map. Every access is guarded; anything unexpected gives nothing.
 local function runtime_spot(id, map)
     local ok, x, y = pcall(function()
-        local loader = _G.QuestieLoader
-        if type(loader) ~= "table" or type(loader.ImportModule) ~= "function" then return end
-        local db, zones = loader:ImportModule("QuestieDB"), loader:ImportModule("ZoneDB")
-        if type(db) ~= "table" or type(zones) ~= "table" then return end
-        local quest = db.GetQuest(id)
-        for _, obj in ipairs(type(quest) == "table" and type(quest.ObjectiveData) == "table" and quest.ObjectiveData or {}) do
-            for _, npc in pairs(type(obj) == "table" and type(obj.spawnList) == "table" and obj.spawnList or {}) do
-                for area, list in pairs(type(npc) == "table" and type(npc.Spawns) == "table" and npc.Spawns or {}) do
-                    if type(list) == "table" and zones:GetUiMapIdByAreaId(area) == map then
-                        for _, pt in ipairs(list) do
-                            local px, py = point(type(pt) == "table" and pt[1], type(pt) == "table" and pt[2])
-                            if px then return px, py end
-                        end
+        local data = WC.QuestData()
+        if not data then return end
+        for _, spawns in ipairs(data.objectiveSpawns(id)) do
+            for area, list in pairs(type(spawns) == "table" and spawns or {}) do
+                if type(list) == "table" and data.uiMap(area) == map then
+                    for _, pt in ipairs(list) do
+                        local px, py = point(type(pt) == "table" and pt[1], type(pt) == "table" and pt[2])
+                        if px then return px, py end
                     end
                 end
             end
@@ -139,6 +134,7 @@ local function runtime_spot(id, map)
     end)
     if ok then return x, y end
 end
+WC.RuntimeSpot = runtime_spot
 
 local function yards(map, x1, y1, x2, y2)
     return (WC.PlanDistance(x1, y1, x2, y2, WC.MapYards(map)))
