@@ -252,9 +252,7 @@ local function area_ids(p, turnins)
     return known
 end
 
-local function letter_of(i)
-    return i <= 26 and string.char(64 + i) or ("Z" .. (i - 25))
-end
+local function letter_of(i) return WC.AreaLetter(i) end
 
 -- A route made wholly here: the area nearest the player goes first, and the letters follow the order.
 local function order_route(list, map)

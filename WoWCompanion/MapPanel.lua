@@ -108,13 +108,13 @@ function WC.AreaSideModel(mapID, pm, px, py)
     local A = WC.AreaPanelModel(pm, px, py, mapID)
     if not A then return nil end
     local list = {}
-    if A.now then list[1] = { area = A.now.area, tasks = A.now.tasks, current = true } end
-    for _, u in ipairs(A.upcoming) do list[#list + 1] = { area = u.area, tasks = u.tasks } end
+    if A.now then list[1] = { area = A.now.area, tasks = A.now.tasks, current = true, letter = A.now.letter } end
+    for _, u in ipairs(A.upcoming) do list[#list + 1] = { area = u.area, tasks = u.tasks, letter = u.letter } end
     local out = { total = A.total, now = A.now, groups = {} }
     for _, g in ipairs(list) do
         local a = g.area
         if not mapID or a.map == mapID then
-            local grp = { area = a, letter = a.id, current = g.current, rows = {}, count = 0 }
+            local grp = { area = a, letter = g.letter, current = g.current, rows = {}, count = 0 }
             for _, t in ipairs(g.tasks) do
                 if t.state ~= "skip" then
                     local task = t.task
@@ -181,7 +181,7 @@ function WC.PanelHeader()
         local pm, px, py = WC.PlayerPos()
         local A = WC.AreaPanelModel(pm, px, py)
         if A and A.now then
-            h.step = string.format(L.AREA_HEAD, A.now.area.id, A.total)
+            h.step = string.format(L.AREA_HEAD, A.now.letter, A.total)
             h.dist = A.now.distance and string.format(L.PANEL_DISTANCE, math.floor(A.now.distance + 0.5), A.now.dir) or L.PANEL_ELSEWHERE
             return h
         end
@@ -1088,6 +1088,10 @@ function WC.RefreshPlanTab()
     local b = WC.planTab
     if not b then return end
     local state = WC.PlanTabOn() and "open" or "closed"
+    if WC.openMapMenuState ~= state then
+        WC.openMapMenuState = state
+        WC.RefreshOpenMapMenu()
+    end
     if b.artState ~= state then
         b.artState = state
         WC.ApplyPlanTabArt(b, state)
@@ -1223,12 +1227,130 @@ function WC.CornerNeighbours(parent, mine)
     return out, { right = cr, bottom = cb }
 end
 
+-- OpenMap (OpenMapAPI, major 1, version 5 or later) draws its own button and starred favourites as tabs on the map's
+-- inside edge: its rail. Its frames have no names, so the rail is found by geometry.
+WC.RAIL_EDGE_TOL = 10 -- px: a tab this close to an edge of the map sits on that edge
+WC.RAIL_TAB_MIN, WC.RAIL_TAB_MAX = 14, 64 -- px: the size of a tab on the rail (the OpenMap tab is 40 by 42, a favourite 32 by 34)
+WC.RAIL_GAP = 3 -- px between our tab and the end of the rail, the rail's own gap
+WC.RAIL_SCAN_MAX = 400 -- frames looked at in one scan
+WC.RAIL_KIDS_MAX = 40 -- a frame with more children than this holds pins, not tabs
+
+function WC.OpenMapOn()
+    local api = rawget(_G, "OpenMapAPI")
+    return type(api) == "table" and api.major == 1 and (tonumber(api.version) or 0) >= 5
+end
+
+-- Pure: which edge of rect `box` the rect `r` sits on ("right", "left", "top", "bottom"), or nil when none or when it is
+-- not inside the box.
+function WC.RailEdgeOf(box, r)
+    local tol = WC.RAIL_EDGE_TOL
+    if not (box and r) or r.left < box.left - tol or r.right > box.right + tol or r.bottom < box.bottom - tol or r.top > box.top + tol then return nil end
+    local best, bd
+    for edge, d in pairs({ right = box.right - r.right, left = r.left - box.left, top = box.top - r.top, bottom = r.bottom - box.bottom }) do
+        if math.abs(d) <= tol and (not bd or math.abs(d) < bd) then best, bd = edge, math.abs(d) end
+    end
+    return best
+end
+
+-- The rail's tabs on the map's edges as rects { left, right, top, bottom, edge }: shown, mouse-enabled, tab-sized frames
+-- of the map and of its container (and the frames they hold, a few levels down) that are not ours.
+function WC.OpenMapRail(parent)
+    local out = {}
+    local box = rect_of_frame(parent)
+    if not box then return out end
+    local seen, looked = {}, 0
+    local function walk(f, depth)
+        if type(f) ~= "table" or seen[f] or looked >= WC.RAIL_SCAN_MAX then return end
+        seen[f] = true
+        looked = looked + 1
+        if f == WC.planTab or f == WC.mapRound or f == WC.mapPanel or f == parent or not (f.IsShown and f:IsShown()) then return end
+        local r = rect_of_frame(f)
+        if r and f.IsMouseEnabled and f:IsMouseEnabled() then
+            local w, h = r.right - r.left, r.top - r.bottom
+            if w >= WC.RAIL_TAB_MIN and h >= WC.RAIL_TAB_MIN and w <= WC.RAIL_TAB_MAX and h <= WC.RAIL_TAB_MAX then
+                r.edge = WC.RailEdgeOf(box, r)
+                if r.edge then out[#out + 1] = r end
+            end
+        end
+        if depth < 3 and f.GetChildren and select("#", f:GetChildren()) <= WC.RAIL_KIDS_MAX then
+            for _, c in ipairs({ f:GetChildren() }) do walk(c, depth + 1) end
+        end
+    end
+    for _, owner in ipairs({ parent, WorldMapFrame }) do
+        if type(owner) == "table" and owner.GetChildren then
+            for _, c in ipairs({ owner:GetChildren() }) do walk(c, 1) end
+        end
+    end
+    return out
+end
+
+-- A string that changes when a rail tab moves, appears or goes (the column watch compares it).
+function WC.RailSig(rail)
+    local parts = {}
+    for _, r in ipairs(rail or {}) do parts[#parts + 1] = string.format("%s%d,%d,%d,%d", r.edge or "", r.left + 0.5, r.bottom + 0.5, r.right + 0.5, r.top + 0.5) end
+    table.sort(parts)
+    return table.concat(parts, ";")
+end
+
+-- Pure: where our tab goes on the right edge past the end of the rail there. `box` = the map's rect, `tabs` = the rail's
+-- tabs on the right edge, `size` = { w, h }. It goes flush past the end of the rail that has more room, or past the other
+-- end when it does not fit there. Returns the offset { x, y } of our lower right from the map's lower right, or nil.
+function WC.RailSpot(box, tabs, size, gap)
+    if type(box) ~= "table" or type(size) ~= "table" or not tabs or #tabs == 0 then return nil end
+    gap = gap or WC.RAIL_GAP
+    local lo, hi, right
+    for _, t in ipairs(tabs) do
+        lo = (not lo or t.bottom < lo) and t.bottom or lo
+        hi = (not hi or t.top > hi) and t.top or hi
+        right = (not right or t.right > right) and t.right or right
+    end
+    local aboveY, belowY = hi + gap, lo - gap - size[2]
+    local fitsAbove, fitsBelow = aboveY + size[2] <= box.top, belowY >= box.bottom
+    local y
+    if fitsAbove and (not fitsBelow or box.top - hi >= lo - box.bottom) then y = aboveY
+    elseif fitsBelow then y = belowY end
+    if not y then return nil end
+    return { x = right - box.right, y = y - box.bottom }
+end
+
+-- The OpenMap rail as shown now, and what comes of it: the rects on every edge, and the spot on the right edge's rail.
+local function rail_state(parent, size)
+    if not WC.OpenMapOn() then return {}, nil end
+    local ok, rail = pcall(WC.OpenMapRail, parent)
+    if not ok or type(rail) ~= "table" then return {}, nil end
+    local right = {}
+    for _, r in ipairs(rail) do if r.edge == "right" then right[#right + 1] = r end end
+    return rail, WC.RailSpot(rect_of_frame(parent), right, size)
+end
+
+-- Joins OpenMap's menu once (so a player can star our plan button onto its rail) and listens for its map changes.
+-- Every call is guarded; an older OpenMap without the API changes nothing.
+function WC.InitOpenMap()
+    if WC.openMapJoined or not WC.OpenMapOn() then return end
+    WC.openMapJoined = true
+    local api = rawget(_G, "OpenMapAPI")
+    if type(api.RegisterMenuToggle) == "function" then
+        pcall(api.RegisterMenuToggle, "WoWCompanion", { id = "plan", label = WC.L.TIP_PLAN_TAB, icon = WC.ICON, get = WC.PlanTabOn,
+            set = function(on) if (on and true or false) ~= WC.PlanTabOn() then WC.PlanTabClick() end end, section = "WoW Companion" })
+    end
+    if type(api.RegisterCallback) == "function" then
+        pcall(api.RegisterCallback, WC, "OpenMap_Showing", function() if WC.PlacePlanTab then WC.PlacePlanTab() end end)
+    end
+end
+
+-- Tells OpenMap's menu that our pane opened or closed by other means.
+function WC.RefreshOpenMapMenu()
+    local api = rawget(_G, "OpenMapAPI")
+    if WC.openMapJoined and type(api) == "table" and type(api.RefreshMenuToggles) == "function" then pcall(api.RefreshMenuToggles) end
+end
+
 -- Puts our tab directly above the client's toggle wherever that is showing (the small map); with the toggle hidden (the
 -- full-size map) at the pane's left edge, bottom, outside it while the pane is open, else at the canvas container's
 -- lower right. Never over a showing client toggle.
 function WC.PlacePlanTab()
     local b = create_plan_tab()
     if not b then return end
+    WC.InitOpenMap()
     if b.GetParent and b:GetParent() ~= WorldMapFrame then b:SetParent(WorldMapFrame) end
     WC.RaiseRoundButton(b)
     if b.SetFrameLevel then b:SetFrameLevel(plan_tab_level(b)) end
@@ -1237,6 +1359,10 @@ function WC.PlacePlanTab()
     if b.artFor ~= seen then b.artFor, b.artState = seen, nil end -- the client's toggle appeared or changed: copy its art
     WC.RefreshPlanTab()
     local anchor = shown_toggle_button(ct)
+    local parent = WC.RoundParent() or WorldMapFrame
+    local size = { WC.GeoNum(b, "GetWidth") or WC.PLAN_TAB_SIZE[1], WC.GeoNum(b, "GetHeight") or WC.PLAN_TAB_SIZE[2] }
+    local rail, spot = rail_state(parent, size)
+    WC.railSig = WC.OpenMapOn() and WC.RailSig(rail) or nil -- the column watch re-places when this changes
     b:ClearAllPoints()
     if anchor then
         b:SetPoint("BOTTOM", anchor, "TOP", 0, WC.PLAN_TAB_GAP)
@@ -1245,11 +1371,20 @@ function WC.PlacePlanTab()
         b:SetPoint("BOTTOMRIGHT", QuestMapFrame, "BOTTOMLEFT", -WC.PLAN_PANE_GAP, 0)
         WC.planTabAnchor = "pane"
     else
-        local parent = WC.RoundParent() or WorldMapFrame
         local others, corner = WC.CornerNeighbours(parent, b)
-        local dx = WC.CornerShift(corner, { WC.GeoNum(b, "GetWidth") or WC.PLAN_TAB_SIZE[1], WC.GeoNum(b, "GetHeight") or WC.PLAN_TAB_SIZE[2] }, others)
-        b:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -dx, 0) -- left of any other addon's button there, never over it
-        WC.planTabAnchor, WC.planTabShift = "corner", dx
+        local mine = spot and corner and { left = corner.right + spot.x - size[1], right = corner.right + spot.x, bottom = corner.bottom + spot.y, top = corner.bottom + spot.y + size[2] }
+        for _, o in ipairs(mine and others or {}) do
+            if WC.RectsOverlap(mine, o) then mine = nil break end
+        end
+        if mine then -- OpenMap's rail is on this edge: flush past its end, over none of it
+            b:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", spot.x, spot.y)
+            WC.planTabAnchor, WC.planTabShift = "rail", 0
+        else
+            for _, r in ipairs(rail) do others[#others + 1] = r end -- a rail elsewhere: shifted only if a tab meets ours
+            local dx = WC.CornerShift(corner, size, others)
+            b:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -dx, 0) -- left of any other addon's button there, never over it
+            WC.planTabAnchor, WC.planTabShift = "corner", dx
+        end
     end
     -- never cover a client toggle that shows: if the rects meet, move up onto it
     WC.planTabOverlap = false

@@ -9085,7 +9085,7 @@ cases[#cases + 1] = { "areas: finishing area A's tasks moves NOW to B, ticks fol
     QUESTS[101], QUESTS[102] = "turnedin", "turnedin"
     S = WC.PanelSections(7001, 5, 90)
     assert(S.areas.now.area.id == "B" and S.areas.now.index == 2 and #S.areas.upcoming == 2)
-    assert(WC.AreaNowText(S.areas):find("(area B of 4)", 1, true))
+    assert(WC.AreaNowText(S.areas):find("A \194\183 The Hills (area A of 3)", 1, true), "B (The Hills) is next, so it is lettered A of 3 open areas")
     restore()
 end }
 
@@ -9898,7 +9898,7 @@ cases[#cases + 1] = { "trip areas: zones[map].areas drive the badges, the panel 
     assert(WC.AreaViewOn(7002) and #WC.AreasFor(7002) == 3 and WC.AreasFor(7001)[1].name == "North Camp")
     local badges = {}
     for _, b in ipairs(WC.AreaMapModel(7002, pm, px, py).badges) do badges[#badges + 1] = b.letter .. b.area.name end
-    assert(table.concat(badges, "|") == "ASkonk|BBoulderfist west|FTor'gan", table.concat(badges, "|"))
+    assert(table.concat(badges, "|") == "ASkonk|BBoulderfist west|CTor'gan", table.concat(badges, "|"))
     local S = WC.PanelSections(7002, px, py)
     assert(S.areas.now.area.name == "Skonk" and S.areas.total == 3 and S.areas.upcoming[2].area.id == "F")
     local side = {}
@@ -10314,6 +10314,122 @@ cases[#cases + 1] = { "plan tab: the corner shift clears a row of neighbours and
     assert(WC.CornerShift(corner, { 32, 32 }, { r(960, 1004), r(912, 956) }) == 92, "two neighbours in a row")
     assert(WC.CornerShift(corner, { 32, 32 }, { r(600, 640) }) == 0, "far away: no shift")
     assert(WC.CornerShift(nil, { 32, 32 }, { r(960, 1004) }) == 0)
+end }
+
+-- Area letters follow the order the route visits the open areas: the next stop is A.
+cases[#cases + 1] = { "areas: letters follow the live route order, drop done areas, hold still, and a live area inserted second is B", function()
+    local WC, restore = areas_client()
+    local by = {}
+    for _, a in ipairs(WC.plan.areas) do by[a.id] = a end
+    WC.plan.areas = { by.C, by.A, by.D, by.B } -- the route as the live pass left it
+    local function letters()
+        local A = WC.AreaPanelModel(7001, 5, 90)
+        local out = { A.now.area.id .. "=" .. A.now.letter }
+        for _, u in ipairs(A.upcoming) do out[#out + 1] = u.area.id .. "=" .. u.letter end
+        return table.concat(out, " "), A
+    end
+    local first, A = letters()
+    assert(first == "C=A A=B D=C B=D", first)
+    assert(WC.PanelHeader().step == "Area A of 4" and A.total == 4)
+    assert(letters() == first, "two refreshes with the same order keep the letters")
+    local badges = {}
+    for _, b in ipairs(WC.AreaMapModel(7001, 7001, 5, 90).badges) do badges[#badges + 1] = b.area.id .. "=" .. b.letter end
+    assert(table.concat(badges, " ") == "C=A A=B D=C B=D", table.concat(badges, " "))
+    local side = {}
+    for _, g in ipairs(WC.AreaSideModel(7001, 7001, 5, 90).groups) do side[#side + 1] = g.area.id .. "=" .. g.letter end
+    assert(table.concat(side, " ") == "C=A A=B D=C B=D", table.concat(side, " "))
+    assert(WC.AreaTipLines(by.A, false, "B")[1].text:find("^B "), "the tooltip shows the letter it is given")
+    QUESTS[101], QUESTS[102] = "turnedin", "turnedin" -- area A is done
+    local second, A2 = letters()
+    assert(second == "C=A D=B B=C" and A2.total == 3, second)
+    assert(WC.PanelHeader().step == "Area A of 3")
+    QUESTS[101], QUESTS[102] = nil, nil
+    table.insert(WC.plan.areas, 2, { id = "L", name = "Live camp", map = 7001, x = 60, y = 60, radius = 100, liveAdded = true,
+        tasks = { { kind = "errand", label = "Do it", questIDs = {}, n = 1 } } })
+    local third = letters()
+    assert(third == "C=A L=B A=C D=D B=E", third)
+    restore()
+end }
+
+-- OpenMap's rail: tabs on the map's inside edge, unnamed, held by a frame of OpenMap's own.
+local function fake_tab(parent, l, r, b, t)
+    local f = CreateFrame("Button", nil, parent)
+    f.w, f.h = r - l, t - b
+    f.GetLeft, f.GetRight, f.GetBottom, f.GetTop = function() return l end, function() return r end, function() return b end, function() return t end
+    f.IsMouseEnabled = function() return true end
+    return f
+end
+
+local function open_map_rail(edge, count)
+    _G.OpenMapAPI = { major = 1, version = 5, RegisterMenuToggle = function() end, RefreshMenuToggles = function() end }
+    local WC, canvas = corner_map(false)
+    local rail = CreateFrame("Frame", nil, WorldMapFrame)
+    local tabs = {}
+    for i = 1, count do
+        local o = (i - 1) * 37
+        if edge == "right" then tabs[i] = fake_tab(rail, 1262, 1300, 140 + o, 174 + o)
+        elseif edge == "left" then tabs[i] = fake_tab(rail, 100, 138, 140 + o, 174 + o)
+        else tabs[i] = fake_tab(rail, 110 + o, 144 + o, 100, 138) end
+    end
+    return WC, canvas, tabs
+end
+
+cases[#cases + 1] = { "OpenMap rail: our tab goes past the top end of a right-edge rail, flush and over nothing; the watch re-places when it changes", function()
+    local WC, canvas, tabs = open_map_rail("right", 5)
+    WC.PlacePlanTab()
+    local a = WC.planTab.anchors.BOTTOMRIGHT
+    assert(WC.planTabAnchor == "rail" and a[2] == canvas and a[4] == 0 and a[5] == 225, tostring(WC.planTabAnchor) .. " " .. tostring(a[5]))
+    local mine = { left = 1268, right = 1300, bottom = 100 + a[5], top = 132 + a[5] }
+    for _, t in ipairs(tabs) do
+        assert(not WC.RectsOverlap(mine, { left = t.GetLeft(), right = t.GetRight(), bottom = t.GetBottom(), top = t.GetTop() }), "no overlap")
+    end
+    tabs[5]:Hide() -- a favourite un-starred
+    assert(WC.WatchRoundColumn(1) == true, "the watch sees the rail change")
+    assert(WC.planTab.anchors.BOTTOMRIGHT[5] == 188, WC.planTab.anchors.BOTTOMRIGHT[5])
+    _G.OpenMapAPI = nil
+    WorldMapFrame, QuestMapFrame = nil, nil
+end }
+
+cases[#cases + 1] = { "OpenMap rail: on the left edge, or off with a bottom-left row, the corner placement stands", function()
+    for _, edge in ipairs({ "left", "bottom" }) do
+        local WC, canvas = open_map_rail(edge, 4)
+        WC.PlacePlanTab()
+        local a = WC.planTab.anchors.BOTTOMRIGHT
+        assert(WC.planTabAnchor == "corner" and a[2] == canvas and a[4] == 0 and a[5] == 0 and WC.planTabShift == 0, edge)
+        WorldMapFrame, QuestMapFrame = nil, nil
+    end
+    _G.OpenMapAPI = nil
+end }
+
+cases[#cases + 1] = { "OpenMap rail: without OpenMapAPI the placement is today's, whatever frames are there", function()
+    local WC, canvas = open_map_rail("right", 5)
+    _G.OpenMapAPI = nil
+    WC.PlacePlanTab()
+    local a = WC.planTab.anchors.BOTTOMRIGHT
+    assert(WC.planTabAnchor == "corner" and a[2] == canvas and a[4] == 0 and a[5] == 0 and WC.railSig == nil)
+    WorldMapFrame, QuestMapFrame = nil, nil
+end }
+
+cases[#cases + 1] = { "OpenMap menu: the plan toggle is registered once with get and set wired, refreshed on change; a raising API breaks nothing", function()
+    local calls, refreshed = {}, 0
+    _G.OpenMapAPI = { major = 1, version = 5, RegisterMenuToggle = function(owner, spec) calls[#calls + 1] = { owner, spec } end,
+        RefreshMenuToggles = function() refreshed = refreshed + 1 end }
+    local WC = corner_map(false)
+    WC.PlacePlanTab()
+    assert(#calls == 1 and calls[1][1] == "WoWCompanion" and calls[1][2].id == "plan" and calls[1][2].section == "WoW Companion", #calls)
+    local spec = calls[1][2]
+    assert(spec.get == WC.PlanTabOn and spec.label == WC.L.TIP_PLAN_TAB and spec.icon == WC.ICON)
+    spec.set(true)
+    assert(WC.PlanTabOn() == true and refreshed > 0, "set opens our pane and the menu is told")
+    spec.set(false)
+    assert(WC.PlanTabOn() == false)
+    WorldMapFrame, QuestMapFrame = nil, nil
+    _G.OpenMapAPI = { major = 1, version = 5, RegisterMenuToggle = function() error("boom") end, RefreshMenuToggles = function() error("boom") end }
+    WC = corner_map(false)
+    WC.PlacePlanTab()
+    assert(WC.planTab and WC.planTabAnchor == "corner")
+    _G.OpenMapAPI = nil
+    WorldMapFrame, QuestMapFrame = nil, nil
 end }
 
 local failed = 0
