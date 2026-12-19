@@ -306,7 +306,7 @@ local function pinFor(i, canvas)
     p:SetScript("OnEnter", function(self)
         local g = self.planGroup
         if not g and self.planArea then
-            WC.ShowAreaTip(self, "ANCHOR_RIGHT", self.planArea)
+            WC.ShowAreaTip(self, "ANCHOR_RIGHT", self.planArea, self.planLetter)
             return
         end
         if not g then return end
@@ -1005,6 +1005,7 @@ function WC.DrawAreaPins(m, canvas, w, h, scale, base, setting, where, spot, rad
         local p = pinFor(idx, canvas)
         p.planGroup = nil
         p.planArea = area
+        p.planLetter = area and text or nil
         local ox, oy = WC.PinOffset(x, y, w, h, scale)
         local a = p.anchor
         a:SetScale(scale)

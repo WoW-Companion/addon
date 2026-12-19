@@ -360,6 +360,10 @@ function WC.WatchRoundColumn(elapsed)
         return true
     end
     if WC.Setting("mapButton") ~= false and not r:IsShown() then WC.PlaceMapTab() return true end
+    if WC.railSig and WC.OpenMapOn and WC.OpenMapOn() then -- OpenMap's rail moved, grew or was switched off
+        local ok, rail = pcall(WC.OpenMapRail, WC.RoundParent() or WorldMapFrame)
+        if ok and WC.railSig ~= WC.RailSig(rail) then WC.PlaceMapTab() return true end
+    end
     return false
 end
 

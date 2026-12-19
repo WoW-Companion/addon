@@ -2395,6 +2395,24 @@ function WC.AreaCurrent(pm, px, py, areas)
     return areas[cur], cur, pending
 end
 
+-- Pure: the letter shown for the i-th stop of the route: A to Z, then Z2, Z3 ...
+function WC.AreaLetter(i)
+    return i <= 26 and string.char(64 + i) or ("Z" .. (i - 25))
+end
+
+-- Pure: the open areas in the order the route visits them (the current area first, then the rest in the plan's order),
+-- and the letter each shows ({ [area] = "A" ... }): the next stop is A. An area's own id stays its key; the letter is
+-- only ever derived from this order, so it changes only when the order does.
+function WC.AreaRoute(areas, cur, pending)
+    local route, letters = {}, {}
+    if cur then route[1] = cur end
+    for _, i in ipairs(pending or {}) do
+        if areas[i] ~= cur then route[#route + 1] = areas[i] end
+    end
+    for k, a in ipairs(route) do letters[a] = WC.AreaLetter(k) end
+    return route, letters
+end
+
 -- The tasks' place on the map: the task's own spot, else the spot of the area's step for the same quest.
 function WC.AreaTaskSpot(area, task)
     if task.x and task.y then return task.x, task.y end
@@ -2489,12 +2507,13 @@ function WC.AreaMapModel(mapID, pm, px, py)
     local areas = WC.AreasFor(mapID)
     local cur, ci, pending = WC.AreaCurrent(pm, px, py, areas)
     local m = { mapID = mapID, badges = {}, tasks = {}, shades = {}, lines = {}, current = cur }
+    local route, letters = WC.AreaRoute(areas, cur, pending)
     for _, i in ipairs(pending) do
         local a = areas[i]
         if a.map == mapID then
             local open = WC.AreaOpenTasks(a, true)
             local ax, ay, ar = WC.AreaLive(a)
-            m.badges[#m.badges + 1] = { area = a, letter = a.id, x = ax, y = ay, radius = ar, count = #open, current = a == cur }
+            m.badges[#m.badges + 1] = { area = a, letter = letters[a], x = ax, y = ay, radius = ar, count = #open, current = a == cur }
             for _, o in ipairs(open) do
                 if HUNT_KINDS[o.task.kind] then
                     local tx, ty, tr = WC.AreaTaskLive(a, o.task)
@@ -2515,12 +2534,9 @@ function WC.AreaMapModel(mapID, pm, px, py)
             end
         end
         local prev
-        for _, i in ipairs(pending) do
-            if i >= ci then
-                local a = areas[i]
-                if prev and prev.map == mapID and a.map == mapID then m.lines[#m.lines + 1] = { from = prev, to = a } end
-                prev = a
-            end
+        for _, a in ipairs(route) do -- the arrows run in the order the letters do
+            if prev and prev.map == mapID and a.map == mapID then m.lines[#m.lines + 1] = { from = prev, to = a } end
+            prev = a
         end
         if pm == mapID and px and cur.map == mapID then m.playerLine = { x = px, y = py, to = cur } end
     end
@@ -2533,7 +2549,8 @@ function WC.AreaPanelModel(pm, px, py, viewMap)
     if not WC.AreaViewOn(areaMap) then return nil end
     local areas = WC.AreasFor(areaMap)
     local cur, ci, pending = WC.AreaCurrent(pm, px, py, areas)
-    local out = { total = #areas, upcoming = {} }
+    local route, letters = WC.AreaRoute(areas, cur, pending)
+    local out = { total = #route, upcoming = {} }
     if cur then
         local tasks = {}
         for i, t in ipairs(cur.tasks) do tasks[#tasks + 1] = { task = t, n = i, state = WC.AreaTaskState(cur, t) } end
@@ -2541,7 +2558,7 @@ function WC.AreaPanelModel(pm, px, py, viewMap)
         for k, t in ipairs(type(live) == "table" and live or {}) do
             table.insert(tasks, k, { task = t, n = #cur.tasks + k, state = "open" })
         end
-        out.now = { area = cur, index = ci, tasks = tasks }
+        out.now = { area = cur, index = ci, tasks = tasks, letter = letters[cur] }
         if pm == cur.map and px then
             local lx, ly = WC.AreaLive(cur)
             out.now.distance, out.now.dir = WC.PlanDistance(px, py, lx, ly, WC.MapYards(cur.map))
@@ -2551,7 +2568,7 @@ function WC.AreaPanelModel(pm, px, py, viewMap)
                 local a = areas[i]
                 local tasks2 = {}
                 for k, t in ipairs(a.tasks) do tasks2[#tasks2 + 1] = { task = t, n = k, state = WC.AreaTaskState(a, t) } end
-                out.upcoming[#out.upcoming + 1] = { area = a, index = i, tasks = tasks2, open = #WC.AreaOpenTasks(a, true) }
+                out.upcoming[#out.upcoming + 1] = { area = a, index = i, letter = letters[a], tasks = tasks2, open = #WC.AreaOpenTasks(a, true) }
             end
         end
     end

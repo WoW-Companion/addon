@@ -157,9 +157,9 @@ end
 local AREA_TIP_MAX = 10
 WC.AREA_TIP_MAX = AREA_TIP_MAX
 
-function WC.AreaTipLines(area, shift)
+function WC.AreaTipLines(area, shift, letter)
     local open = WC.AreaOpenTasks(area, true)
-    local head = area.id .. " \194\183 " .. area.name .. " \194\183 " .. (#open == 1 and L.AREA_TASKS_ONE or string.format(L.AREA_TASKS, #open))
+    local head = (letter or area.id) .. " \194\183 " .. area.name .. " \194\183 " .. (#open == 1 and L.AREA_TASKS_ONE or string.format(L.AREA_TASKS, #open))
     if area.eta then head = head .. " \194\183 " .. string.format(L.AREA_TIP_ETA, math.floor(area.eta + 0.5)) end
     local lines = { { text = head, color = WC.COLORS.gold } }
     if area.travel then lines[#lines + 1] = { text = area.travel, color = GREY } end
@@ -207,10 +207,10 @@ function WC.AreaTipLines(area, shift)
     return lines
 end
 
-function WC.ShowAreaTip(owner, anchor, area)
+function WC.ShowAreaTip(owner, anchor, area, letter)
     if not WC.BadgeTipsAllowed() then return false end
     WC.TipOpen(GameTooltip, owner, anchor)
-    for _, line in ipairs(WC.AreaTipLines(area, IsShiftKeyDown and IsShiftKeyDown() or false)) do WC.TipLine(GameTooltip, line.text, line.color) end
+    for _, line in ipairs(WC.AreaTipLines(area, IsShiftKeyDown and IsShiftKeyDown() or false, letter)) do WC.TipLine(GameTooltip, line.text, line.color) end
     GameTooltip:Show()
     return true
 end

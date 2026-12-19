@@ -1,0 +1,2 @@
+- Map areas are lettered in the order you'll visit them: the next stop is A, then B, and so on.
+- The plan tab no longer covers OpenMap's buttons, and you can star it onto OpenMap's tab rail.
